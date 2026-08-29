@@ -1,0 +1,163 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* HelloAgentApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001 /* HelloAgentApp.swift */; };
+		A10000000000000000000002 /* HelloAgentViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* HelloAgentViewModel.swift */; };
+		A10000000000000000000003 /* HelloAgentController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* HelloAgentController.swift */; };
+		A10000000000000000000004 /* WakeMessageSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* WakeMessageSettings.swift */; };
+		A10000000000000000000005 /* CodexCLIAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* CodexCLIAdapter.swift */; };
+		A10000000000000000000006 /* HelloAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* HelloAgentTests.swift */; };
+		A10000000000000000000007 /* HelloAgentMenuUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* HelloAgentMenuUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		AB0000000000000000000001 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A80000000000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = A50000000000000000000001; remoteInfo = HelloAgent; };
+		AB0000000000000000000002 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = A80000000000000000000001 /* Project object */; proxyType = 1; remoteGlobalIDString = A50000000000000000000001; remoteInfo = HelloAgent; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A20000000000000000000001 /* HelloAgentApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelloAgentApp.swift; sourceTree = "<group>"; };
+		A20000000000000000000002 /* HelloAgentViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelloAgentViewModel.swift; sourceTree = "<group>"; };
+		A20000000000000000000003 /* HelloAgentController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelloAgentController.swift; sourceTree = "<group>"; };
+		A20000000000000000000004 /* WakeMessageSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeMessageSettings.swift; sourceTree = "<group>"; };
+		A20000000000000000000005 /* CodexCLIAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexCLIAdapter.swift; sourceTree = "<group>"; };
+		A20000000000000000000006 /* HelloAgentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelloAgentTests.swift; sourceTree = "<group>"; };
+		A20000000000000000000007 /* HelloAgentMenuUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelloAgentMenuUITests.swift; sourceTree = "<group>"; };
+		A20000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A20000000000000000000009 /* HelloAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HelloAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000000A /* HelloAgentTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HelloAgentTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000000B /* HelloAgentUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HelloAgentUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A30000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A30000000000000000000002 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A30000000000000000000003 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A40000000000000000000001 = {isa = PBXGroup; children = (A40000000000000000000002 /* src */, A40000000000000000000006 /* Products */,); sourceTree = "<group>"; };
+		A40000000000000000000002 /* src */ = {isa = PBXGroup; children = (A40000000000000000000003 /* HelloAgent */, A40000000000000000000004 /* HelloAgentTests */, A40000000000000000000005 /* HelloAgentUITests */,); path = src; sourceTree = "<group>"; };
+		A40000000000000000000003 /* HelloAgent */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000001 /* HelloAgentApp.swift */,
+				A20000000000000000000002 /* HelloAgentViewModel.swift */,
+				A20000000000000000000003 /* HelloAgentController.swift */,
+				A20000000000000000000004 /* WakeMessageSettings.swift */,
+				A20000000000000000000005 /* CodexCLIAdapter.swift */,
+				A20000000000000000000008 /* Info.plist */,
+			);
+			path = HelloAgent;
+			sourceTree = "<group>";
+		};
+		A40000000000000000000004 /* HelloAgentTests */ = {isa = PBXGroup; children = (A20000000000000000000006 /* HelloAgentTests.swift */,); path = HelloAgentTests; sourceTree = "<group>"; };
+		A40000000000000000000005 /* HelloAgentUITests */ = {isa = PBXGroup; children = (A20000000000000000000007 /* HelloAgentMenuUITests.swift */,); path = HelloAgentUITests; sourceTree = "<group>"; };
+		A40000000000000000000006 /* Products */ = {isa = PBXGroup; children = (A20000000000000000000009 /* HelloAgent.app */, A2000000000000000000000A /* HelloAgentTests.xctest */, A2000000000000000000000B /* HelloAgentUITests.xctest */,); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A50000000000000000000001 /* HelloAgent */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A90000000000000000000002 /* Build configuration list for PBXNativeTarget "HelloAgent" */;
+			buildPhases = (A60000000000000000000001 /* Sources */, A30000000000000000000001 /* Frameworks */, A70000000000000000000001 /* Resources */,);
+			buildRules = ();
+			dependencies = ();
+			name = HelloAgent;
+			productName = HelloAgent;
+			productReference = A20000000000000000000009 /* HelloAgent.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A50000000000000000000002 /* HelloAgentTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A90000000000000000000003 /* Build configuration list for PBXNativeTarget "HelloAgentTests" */;
+			buildPhases = (A60000000000000000000002 /* Sources */, A30000000000000000000002 /* Frameworks */, A70000000000000000000002 /* Resources */,);
+			buildRules = ();
+			dependencies = (AC0000000000000000000001 /* PBXTargetDependency */,);
+			name = HelloAgentTests;
+			productName = HelloAgentTests;
+			productReference = A2000000000000000000000A /* HelloAgentTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		A50000000000000000000003 /* HelloAgentUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A90000000000000000000004 /* Build configuration list for PBXNativeTarget "HelloAgentUITests" */;
+			buildPhases = (A60000000000000000000003 /* Sources */, A30000000000000000000003 /* Frameworks */, A70000000000000000000003 /* Resources */,);
+			buildRules = ();
+			dependencies = (AC0000000000000000000002 /* PBXTargetDependency */,);
+			name = HelloAgentUITests;
+			productName = HelloAgentUITests;
+			productReference = A2000000000000000000000B /* HelloAgentUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A80000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					A50000000000000000000001 = {CreatedOnToolsVersion = 26.6; };
+					A50000000000000000000002 = {CreatedOnToolsVersion = 26.6; TestTargetID = A50000000000000000000001; };
+					A50000000000000000000003 = {CreatedOnToolsVersion = 26.6; TestTargetID = A50000000000000000000001; };
+				};
+			};
+			buildConfigurationList = A90000000000000000000001 /* Build configuration list for PBXProject "HelloAgent" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = A40000000000000000000001;
+			productRefGroup = A40000000000000000000006 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A50000000000000000000001 /* HelloAgent */, A50000000000000000000002 /* HelloAgentTests */, A50000000000000000000003 /* HelloAgentUITests */,);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A70000000000000000000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A70000000000000000000002 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A70000000000000000000003 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A60000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001 /* HelloAgentApp.swift in Sources */, A10000000000000000000002 /* HelloAgentViewModel.swift in Sources */, A10000000000000000000003 /* HelloAgentController.swift in Sources */, A10000000000000000000004 /* WakeMessageSettings.swift in Sources */, A10000000000000000000005 /* CodexCLIAdapter.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		A60000000000000000000002 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000006 /* HelloAgentTests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		A60000000000000000000003 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000007 /* HelloAgentMenuUITests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AC0000000000000000000001 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = A50000000000000000000001 /* HelloAgent */; targetProxy = AB0000000000000000000001 /* PBXContainerItemProxy */; };
+		AC0000000000000000000002 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = A50000000000000000000001 /* HelloAgent */; targetProxy = AB0000000000000000000002 /* PBXContainerItemProxy */; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		AA0000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 15.0; SDKROOT = macosx; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		AA0000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CLANG_ENABLE_MODULES = YES; MACOSX_DEPLOYMENT_TARGET = 15.0; SDKROOT = macosx; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+		AA0000000000000000000003 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; COMBINE_HIDPI_IMAGES = YES; CURRENT_PROJECT_VERSION = 1; DEAD_CODE_STRIPPING = YES; ENABLE_HARDENED_RUNTIME = YES; ENABLE_TESTABILITY = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = src/HelloAgent/Info.plist; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = dev.bolas.HelloAgent; PRODUCT_MODULE_NAME = HelloAgent; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; }; name = Debug; };
+		AA0000000000000000000004 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; COMBINE_HIDPI_IMAGES = YES; CURRENT_PROJECT_VERSION = 1; DEAD_CODE_STRIPPING = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = src/HelloAgent/Info.plist; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = dev.bolas.HelloAgent; PRODUCT_MODULE_NAME = HelloAgent; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; }; name = Release; };
+		AA0000000000000000000005 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 15.0; PRODUCT_BUNDLE_IDENTIFIER = dev.bolas.HelloAgentTests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HelloAgent.app/Contents/MacOS/HelloAgent"; }; name = Debug; };
+		AA0000000000000000000006 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {BUNDLE_LOADER = "$(TEST_HOST)"; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 15.0; PRODUCT_BUNDLE_IDENTIFIER = dev.bolas.HelloAgentTests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/HelloAgent.app/Contents/MacOS/HelloAgent"; }; name = Release; };
+		AA0000000000000000000007 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 15.0; PRODUCT_BUNDLE_IDENTIFIER = dev.bolas.HelloAgentUITests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TEST_TARGET_NAME = HelloAgent; }; name = Debug; };
+		AA0000000000000000000008 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = YES; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @loader_path/../Frameworks"; MACOSX_DEPLOYMENT_TARGET = 15.0; PRODUCT_BUNDLE_IDENTIFIER = dev.bolas.HelloAgentUITests; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TEST_TARGET_NAME = HelloAgent; }; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A90000000000000000000001 /* Build configuration list for PBXProject "HelloAgent" */ = {isa = XCConfigurationList; buildConfigurations = (AA0000000000000000000001 /* Debug */, AA0000000000000000000002 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A90000000000000000000002 /* Build configuration list for PBXNativeTarget "HelloAgent" */ = {isa = XCConfigurationList; buildConfigurations = (AA0000000000000000000003 /* Debug */, AA0000000000000000000004 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A90000000000000000000003 /* Build configuration list for PBXNativeTarget "HelloAgentTests" */ = {isa = XCConfigurationList; buildConfigurations = (AA0000000000000000000005 /* Debug */, AA0000000000000000000006 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A90000000000000000000004 /* Build configuration list for PBXNativeTarget "HelloAgentUITests" */ = {isa = XCConfigurationList; buildConfigurations = (AA0000000000000000000007 /* Debug */, AA0000000000000000000008 /* Release */,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = A80000000000000000000001 /* Project object */;
+}

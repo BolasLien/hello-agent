@@ -1,0 +1,36 @@
+import XCTest
+
+final class HelloAgentMenuUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    func testMenuBar可開啟設定並觸發立即執行() {
+        let app = XCUIApplication()
+        app.launchArguments.append("--hello-agent-ui-testing")
+        app.launch()
+
+        let statusItem = app.descendants(matching: .statusItem)["Hello Agent"]
+        XCTAssertTrue(statusItem.waitForExistence(timeout: 5), "Menu Bar 應顯示 Hello Agent")
+
+        statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        let settingsAction = app.menuItems["設定…"]
+        XCTAssertTrue(settingsAction.waitForExistence(timeout: 2), "Menu Bar 應提供設定動作")
+        settingsAction.click()
+
+        let wakeMessageEditor = app.textViews["喚醒訊息"]
+        XCTAssertTrue(wakeMessageEditor.waitForExistence(timeout: 3), "設定視窗應提供喚醒訊息欄位")
+        app.typeKey("w", modifierFlags: .command)
+
+        statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        let immediateRunAction = app.menuItems["立即執行（真實互動，可能消耗額度）"]
+        XCTAssertTrue(immediateRunAction.waitForExistence(timeout: 2), "Menu Bar 應清楚提供真實立即執行動作")
+        immediateRunAction.click()
+
+        statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["喚醒互動成功"].waitForExistence(timeout: 3),
+            "立即執行完成後應顯示喚醒互動成功"
+        )
+    }
+}
