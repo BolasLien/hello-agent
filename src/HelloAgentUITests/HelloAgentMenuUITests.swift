@@ -33,4 +33,26 @@ final class HelloAgentMenuUITests: XCTestCase {
             "立即執行完成後應顯示喚醒互動成功"
         )
     }
+
+    func testMenuBar進行中提供取消執行() {
+        let app = XCUIApplication()
+        app.launchArguments.append("--hello-agent-ui-testing-hanging")
+        app.launch()
+
+        let statusItem = app.descendants(matching: .statusItem)["Hello Agent"]
+        XCTAssertTrue(statusItem.waitForExistence(timeout: 5))
+        statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+
+        let immediateRunAction = app.menuItems["立即執行（真實互動，可能消耗額度）"]
+        XCTAssertTrue(immediateRunAction.waitForExistence(timeout: 2))
+        immediateRunAction.click()
+
+        statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        let cancelAction = app.menuItems["取消執行"]
+        XCTAssertTrue(cancelAction.waitForExistence(timeout: 2), "互動進行中應可取消")
+        cancelAction.click()
+
+        statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(app.descendants(matching: .any)["互動已取消"].waitForExistence(timeout: 3))
+    }
 }

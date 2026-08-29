@@ -27,21 +27,150 @@ final class HelloAgentControllerTests: XCTestCase {
             settings: settings,
             runInteraction: { message in
                 receivedMessage = message.value
-                return .success
+                return .succeeded
             }
         )
         var observedStates: [ImmediateRunState] = []
         controller.onStateChange = { observedStates.append($0) }
 
-        await controller.runNow()
+        controller.runNow()
+        await eventually { controller.state == .succeeded }
 
         XCTAssertEqual(receivedMessage, "請喚醒目標 Agent", "立即執行應使用目前喚醒訊息")
         XCTAssertEqual(observedStates, [.inProgress, .succeeded])
         XCTAssertEqual(controller.state, .succeeded)
     }
+
+    @MainActor
+    func test進行中取消會停止互動並顯示已取消() async {
+        let settings = WakeMessageSettings()
+        let started = expectation(description: "interaction started")
+        let cancelled = expectation(description: "interaction cancelled")
+        let controller = HelloAgentController(
+            settings: settings,
+            runInteraction: { _ in
+                started.fulfill()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                cancelled.fulfill()
+                return .cancelled
+            }
+        )
+
+        controller.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        controller.cancelInteraction()
+        await fulfillment(of: [cancelled], timeout: 1)
+        await eventually { controller.state == .cancelled }
+
+        XCTAssertEqual(controller.state, .cancelled)
+    }
+
+    @MainActor
+    func test進行中的後續立即執行不排隊也不啟動第二個互動() async {
+        let settings = WakeMessageSettings()
+        let started = expectation(description: "one interaction started")
+        let release = expectation(description: "release interaction")
+        var invocationCount = 0
+        let controller = HelloAgentController(
+            settings: settings,
+            runInteraction: { _ in
+                invocationCount += 1
+                started.fulfill()
+                await self.fulfillment(of: [release], timeout: 1)
+                return .succeeded
+            }
+        )
+
+        controller.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        controller.runNow()
+        XCTAssertEqual(invocationCount, 1)
+
+        release.fulfill()
+        await eventually { controller.state == .succeeded }
+        XCTAssertEqual(invocationCount, 1)
+    }
+
+    @MainActor
+    func test每個失敗分類都有穩定的簡短摘要() async {
+        for failure in WakeInteractionFailure.allCases {
+            let controller = HelloAgentController(
+                settings: WakeMessageSettings(),
+                runInteraction: { _ in .failed(failure) }
+            )
+
+            controller.runNow()
+            await eventually { controller.state == .failed(failure) }
+
+            XCTAssertEqual(controller.state.visibleText, failure.summary)
+            XCTAssertLessThanOrEqual(failure.summary.count, 24)
+        }
+    }
+
+    @MainActor
+    func test立即執行失敗或取消後不會自動重試() async {
+        var failedInvocationCount = 0
+        let failedController = HelloAgentController(
+            settings: WakeMessageSettings(),
+            runInteraction: { _ in
+                failedInvocationCount += 1
+                return .failed(.cliExecutionFailed)
+            }
+        )
+
+        failedController.runNow()
+        await eventually { failedController.state == .failed(.cliExecutionFailed) }
+        await Task.yield()
+        XCTAssertEqual(failedInvocationCount, 1)
+
+        let started = expectation(description: "cancellable interaction started")
+        var cancelledInvocationCount = 0
+        let cancelledController = HelloAgentController(
+            settings: WakeMessageSettings(),
+            runInteraction: { _ in
+                cancelledInvocationCount += 1
+                started.fulfill()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return .cancelled
+            }
+        )
+
+        cancelledController.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        cancelledController.cancelInteraction()
+        await eventually { cancelledController.state == .cancelled }
+        await Task.yield()
+        XCTAssertEqual(cancelledInvocationCount, 1)
+    }
 }
 
 final class CodexCLIAdapterTests: XCTestCase {
+    func test已取消工作在註冊終止等待前會立即完成() async {
+        let termination = ProcessTermination()
+        let gate = CancellationGate()
+        let waitTask = Task {
+            await gate.wait()
+            return await termination.waitForStatus()
+        }
+        waitTask.cancel()
+        await gate.waitUntilWaiting()
+        await gate.open()
+
+        let completed = expectation(description: "cancelled wait completed")
+        Task {
+            _ = await waitTask.value
+            completed.fulfill()
+        }
+        await fulfillment(of: [completed], timeout: 1)
+
+        let status = await waitTask.value
+        XCTAssertNil(status)
+    }
+
     func testGUI啟動時仍能找到使用者本機Codex() throws {
         let fileManager = FileManager.default
         let fakeHome = fileManager.temporaryDirectory
@@ -64,12 +193,12 @@ final class CodexCLIAdapterTests: XCTestCase {
 
     func test結束碼零且非空最終訊息才是喚醒互動成功() async throws {
         let fixture = try FakeCodexFixture(name: "adapter-success")
-        addTeardownBlock { fixture.remove() }
+        removeOnTeardown(fixture.cleanupURL)
         let adapter = fixture.makeAdapter(exitStatus: 0, finalMessage: "OK")
 
         let outcome = await adapter.run(wakeMessage: .default)
 
-        XCTAssertEqual(outcome, .success)
+        XCTAssertEqual(outcome, .succeeded)
         let arguments = try fixture.capturedArguments()
         XCTAssertEqual(arguments.first, "exec")
         XCTAssertTrue(arguments.contains("--ephemeral"))
@@ -100,34 +229,116 @@ final class CodexCLIAdapterTests: XCTestCase {
         )
     }
 
-    func test不符合成功契約的結果都是喚醒互動失敗() async throws {
+    func test不符合成功契約的結果依原因分類() async throws {
         let fixture = try FakeCodexFixture(name: "adapter-failure")
-        addTeardownBlock { fixture.remove() }
+        removeOnTeardown(fixture.cleanupURL)
 
         let nonzeroWithMessage = await fixture
             .makeAdapter(exitStatus: 9, finalMessage: "OK")
             .run(wakeMessage: .default)
-        XCTAssertEqual(nonzeroWithMessage, .failure)
+        XCTAssertEqual(nonzeroWithMessage, .failed(.cliExecutionFailed))
 
         let nonzeroWithoutMessage = await fixture
             .makeAdapter(exitStatus: 9, finalMessage: nil)
             .run(wakeMessage: .default)
-        XCTAssertEqual(nonzeroWithoutMessage, .failure)
+        XCTAssertEqual(nonzeroWithoutMessage, .failed(.cliExecutionFailed))
 
         let zeroWithBlankMessage = await fixture
             .makeAdapter(exitStatus: 0, finalMessage: "  \n")
             .run(wakeMessage: .default)
-        XCTAssertEqual(zeroWithBlankMessage, .failure)
+        XCTAssertEqual(zeroWithBlankMessage, .failed(.emptyResponse))
+    }
+
+    func test非零結束會分類認證失敗與需要核准() async throws {
+        let fixture = try FakeCodexFixture(name: "adapter-classification")
+        removeOnTeardown(fixture.cleanupURL)
+
+        let authenticationFailure = await fixture
+            .makeAdapter(exitStatus: 1, standardError: "Not logged in")
+            .run(wakeMessage: .default)
+        XCTAssertEqual(authenticationFailure, .failed(.authenticationFailed))
+
+        let approvalFailure = await fixture
+            .makeAdapter(exitStatus: 1, standardError: "Approval is required")
+            .run(wakeMessage: .default)
+        XCTAssertEqual(approvalFailure, .failed(.approvalRequired))
+    }
+
+    func test分類結果不會包含原始標準錯誤內容() async throws {
+        let fixture = try FakeCodexFixture(name: "adapter-safe-summary")
+        removeOnTeardown(fixture.cleanupURL)
+        let rawStandardError = "approval required: private-token-should-never-be-shown"
+
+        let outcome = await fixture
+            .makeAdapter(exitStatus: 1, standardError: rawStandardError)
+            .run(wakeMessage: .default)
+
+        XCTAssertEqual(outcome, .failed(.approvalRequired))
+        XCTAssertEqual(ImmediateRunState.failed(.approvalRequired).visibleText, "Codex 需要核准")
+        XCTAssertFalse(ImmediateRunState.failed(.approvalRequired).visibleText.contains("private-token"))
+    }
+
+    func test不存在的CLI分類為找不到CLI() async throws {
+        let fixture = try FakeCodexFixture(name: "adapter-missing-cli")
+        removeOnTeardown(fixture.cleanupURL)
+        let adapter = CodexCLIAdapter(
+            executableURL: fixture.workingDirectory.appendingPathComponent("missing-codex"),
+            workingDirectoryURL: fixture.workingDirectory
+        )
+
+        let outcome = await adapter.run(wakeMessage: .default)
+
+        XCTAssertEqual(outcome, .failed(.cliNotFound))
+    }
+
+    func test可控逾時會終止假CLI並分類為逾時() async throws {
+        let fixture = try FakeCodexFixture(name: "adapter-timeout")
+        removeOnTeardown(fixture.cleanupURL)
+        let sleeper = ManualSleeper()
+        let adapter = fixture.makeAdapter(
+            exitStatus: 0,
+            runsUntilTerminated: true,
+            ignoresTermination: true,
+            sleep: { duration in try await sleeper.sleep(for: duration) }
+        )
+
+        let outcomeTask = Task { await adapter.run(wakeMessage: .default) }
+        XCTAssertTrue(try fixture.waitForStartMarker())
+        await sleeper.waitUntilSleeping()
+        let requestedDurations = await sleeper.requestedDurations
+        XCTAssertEqual(requestedDurations, [.seconds(5 * 60)])
+        await sleeper.triggerTimeout()
+        let outcome = await outcomeTask.value
+
+        XCTAssertEqual(outcome, .failed(.timedOut))
+        XCTAssertTrue(try fixture.waitForTerminationMarker())
+    }
+
+    func test取消會終止假CLI並回傳已取消() async throws {
+        let fixture = try FakeCodexFixture(name: "adapter-cancel")
+        removeOnTeardown(fixture.cleanupURL)
+        let adapter = fixture.makeAdapter(exitStatus: 0, runsUntilTerminated: true)
+
+        let task = Task { await adapter.run(wakeMessage: .default) }
+        XCTAssertTrue(try fixture.waitForStartMarker())
+        task.cancel()
+        let outcome = await task.value
+
+        XCTAssertEqual(outcome, .cancelled)
+        XCTAssertTrue(try fixture.waitForTerminationMarker())
     }
 }
 
 private final class FakeCodexFixture {
     let workingDirectory: URL
+    var cleanupURL: URL { rootDirectory }
 
     private let rootDirectory: URL
     private let executableURL: URL
     private let argumentsCaptureURL: URL
     private let environmentCaptureURL: URL
+    private let startMarkerURL: URL
+    private let terminationMarkerURL: URL
 
     init(name: String) throws {
         let fileManager = FileManager.default
@@ -137,6 +348,8 @@ private final class FakeCodexFixture {
         executableURL = rootDirectory.appendingPathComponent("fake-codex")
         argumentsCaptureURL = rootDirectory.appendingPathComponent("arguments.txt")
         environmentCaptureURL = rootDirectory.appendingPathComponent("environment.txt")
+        startMarkerURL = rootDirectory.appendingPathComponent("started")
+        terminationMarkerURL = rootDirectory.appendingPathComponent("terminated")
 
         try fileManager.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
         let script = """
@@ -152,6 +365,23 @@ private final class FakeCodexFixture {
           previous="$argument"
         done
         printf '%s\\n%s\\n' "$CODEX_HOME" "$HELLO_AGENT_AUTH_SENTINEL" > "$HELLO_AGENT_FAKE_ENVIRONMENT_CAPTURE"
+        if [ "${HELLO_AGENT_FAKE_RUN_UNTIL_TERMINATED:-0}" = "1" ]; then
+          : > "$HELLO_AGENT_FAKE_START_MARKER"
+          (
+            parent_pid=$$
+            while kill -0 "$parent_pid" 2>/dev/null; do sleep 0.01; done
+            : > "$HELLO_AGENT_FAKE_TERMINATION_MARKER"
+          ) &
+          if [ "${HELLO_AGENT_FAKE_IGNORES_TERMINATION:-0}" = "1" ]; then
+            trap '' TERM
+          else
+            trap 'exit 0' TERM
+          fi
+          while :; do :; done
+        fi
+        if [ -n "${HELLO_AGENT_FAKE_STANDARD_ERROR:-}" ]; then
+          printf '%s' "$HELLO_AGENT_FAKE_STANDARD_ERROR" >&2
+        fi
         if [ "${HELLO_AGENT_FAKE_HAS_FINAL_MESSAGE:-0}" = "1" ]; then
           printf '%s' "$HELLO_AGENT_FAKE_FINAL_MESSAGE" > "$output_path"
         fi
@@ -161,20 +391,33 @@ private final class FakeCodexFixture {
         try fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executableURL.path)
     }
 
-    func makeAdapter(exitStatus: Int, finalMessage: String?) -> CodexCLIAdapter {
+    func makeAdapter(
+        exitStatus: Int,
+        finalMessage: String? = nil,
+        standardError: String? = nil,
+        runsUntilTerminated: Bool = false,
+        ignoresTermination: Bool = false,
+        sleep: @escaping CodexCLIAdapter.Sleeper = { duration in try await Task.sleep(for: duration) }
+    ) -> CodexCLIAdapter {
         var environment = ProcessInfo.processInfo.environment
         environment["HELLO_AGENT_FAKE_ARGUMENTS_CAPTURE"] = argumentsCaptureURL.path
         environment["HELLO_AGENT_FAKE_ENVIRONMENT_CAPTURE"] = environmentCaptureURL.path
         environment["HELLO_AGENT_FAKE_EXIT_STATUS"] = String(exitStatus)
         environment["HELLO_AGENT_FAKE_HAS_FINAL_MESSAGE"] = finalMessage == nil ? "0" : "1"
         environment["HELLO_AGENT_FAKE_FINAL_MESSAGE"] = finalMessage
+        environment["HELLO_AGENT_FAKE_STANDARD_ERROR"] = standardError
+        environment["HELLO_AGENT_FAKE_RUN_UNTIL_TERMINATED"] = runsUntilTerminated ? "1" : "0"
+        environment["HELLO_AGENT_FAKE_IGNORES_TERMINATION"] = ignoresTermination ? "1" : "0"
+        environment["HELLO_AGENT_FAKE_START_MARKER"] = startMarkerURL.path
+        environment["HELLO_AGENT_FAKE_TERMINATION_MARKER"] = terminationMarkerURL.path
         environment["CODEX_HOME"] = "/tmp/existing-codex-home"
         environment["HELLO_AGENT_AUTH_SENTINEL"] = "preserved"
 
         return CodexCLIAdapter(
             executableURL: executableURL,
             workingDirectoryURL: workingDirectory,
-            environment: environment
+            environment: environment,
+            sleep: sleep
         )
     }
 
@@ -193,6 +436,24 @@ private final class FakeCodexFixture {
     func remove() {
         try? FileManager.default.removeItem(at: rootDirectory)
     }
+
+    func waitForStartMarker() throws -> Bool {
+        try waitForFile(at: startMarkerURL)
+    }
+
+    func waitForTerminationMarker() throws -> Bool {
+        try waitForFile(at: terminationMarkerURL)
+    }
+
+    private func waitForFile(at url: URL) throws -> Bool {
+        for _ in 0 ..< 100 {
+            if FileManager.default.fileExists(atPath: url.path) {
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return false
+    }
 }
 
 private func argumentValue(after flag: String, in arguments: [String]) -> String? {
@@ -200,4 +461,89 @@ private func argumentValue(after flag: String, in arguments: [String]) -> String
         return nil
     }
     return arguments[index + 1]
+}
+
+private extension XCTestCase {
+    func removeOnTeardown(_ directory: URL) {
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    }
+}
+
+private actor ManualSleeper {
+    private var requestedDurationsStorage: [Duration] = []
+    private var timeoutContinuations: [CheckedContinuation<Void, Error>] = []
+    private var sleepWaiters: [CheckedContinuation<Void, Never>] = []
+
+    var requestedDurations: [Duration] {
+        requestedDurationsStorage
+    }
+
+    func sleep(for duration: Duration) async throws {
+        requestedDurationsStorage.append(duration)
+        let waiters = sleepWaiters
+        sleepWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+        try await withCheckedThrowingContinuation { continuation in
+            timeoutContinuations.append(continuation)
+        }
+    }
+
+    func waitUntilSleeping() async {
+        guard timeoutContinuations.isEmpty else {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            sleepWaiters.append(continuation)
+        }
+    }
+
+    func triggerTimeout() {
+        guard !timeoutContinuations.isEmpty else {
+            return
+        }
+        timeoutContinuations.removeFirst().resume()
+    }
+}
+
+private actor CancellationGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var waitingContinuation: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            waitingContinuation?.resume()
+            waitingContinuation = nil
+        }
+    }
+
+    func waitUntilWaiting() async {
+        guard continuation == nil else {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waitingContinuation = continuation
+        }
+    }
+
+    func open() {
+        let continuation = self.continuation
+        self.continuation = nil
+        continuation?.resume()
+    }
+}
+
+@MainActor
+private func eventually(
+    timeout: Duration = .seconds(1),
+    condition: @escaping () -> Bool
+) async {
+    let clock = ContinuousClock()
+    let deadline = clock.now + timeout
+    while !condition() && clock.now < deadline {
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertTrue(condition())
 }

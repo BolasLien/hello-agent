@@ -28,9 +28,13 @@ private struct HelloAgentMenu: View {
 
         Divider()
 
-        Button("立即執行（真實互動，可能消耗額度）") {
-            Task {
-                await viewModel.runNow()
+        if viewModel.immediateRunState == .inProgress {
+            Button("取消執行") {
+                viewModel.cancelInteraction()
+            }
+        } else {
+            Button("立即執行（真實互動，可能消耗額度）") {
+                viewModel.runNow()
             }
         }
 

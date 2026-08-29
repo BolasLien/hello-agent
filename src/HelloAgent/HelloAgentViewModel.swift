@@ -13,8 +13,15 @@ final class HelloAgentViewModel: ObservableObject {
         let settings = WakeMessageSettings()
 
         let interactionRunner: HelloAgentController.InteractionRunner
-        if ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing") {
-            interactionRunner = { _ in .success }
+        if ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing-hanging") {
+            interactionRunner = { _ in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return .cancelled
+            }
+        } else if ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing") {
+            interactionRunner = { _ in .succeeded }
         } else if let codexExecutableURL = CodexCLIAdapter.locateExistingCodexCLI() {
             let workspaceURL = Self.makeIsolatedWorkspace()
             let adapter = CodexCLIAdapter(
@@ -25,7 +32,7 @@ final class HelloAgentViewModel: ObservableObject {
                 await adapter.run(wakeMessage: message)
             }
         } else {
-            interactionRunner = { _ in .failure }
+            interactionRunner = { _ in .failed(.cliNotFound) }
         }
 
         self.init(
@@ -58,8 +65,12 @@ final class HelloAgentViewModel: ObservableObject {
         settingsValidationMessage = nil
     }
 
-    func runNow() async {
-        await controller.runNow()
+    func runNow() {
+        controller.runNow()
+    }
+
+    func cancelInteraction() {
+        controller.cancelInteraction()
     }
 
     private static func makeIsolatedWorkspace() -> URL {
