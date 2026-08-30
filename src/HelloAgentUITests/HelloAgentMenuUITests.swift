@@ -29,6 +29,14 @@ final class HelloAgentMenuUITests: XCTestCase {
             XCTAssertTrue(app.checkBoxes[weekday].exists, "預設應選定\(weekday)")
         }
 
+        let loginAtLaunchToggle = app.checkBoxes["登入 Mac 時自動啟動 Hello Agent"]
+        XCTAssertTrue(loginAtLaunchToggle.waitForExistence(timeout: 3), "設定視窗應提供登入時啟動開關")
+        loginAtLaunchToggle.click()
+        XCTAssertTrue(
+            app.staticTexts["關閉登入時啟動時，Hello Agent 必須保持執行，喚醒排程才能觸發。"].waitForExistence(timeout: 3),
+            "關閉登入時啟動時應提示排程需由持續執行的 app 觸發"
+        )
+
         statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         XCTAssertTrue(app.menuItems["喚醒排程：已停用"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.menuItems.matching(identifier: "下次執行：—").firstMatch.exists)

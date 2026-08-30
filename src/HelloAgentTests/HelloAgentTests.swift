@@ -456,6 +456,75 @@ final class MissedScheduleNotificationTests: XCTestCase {
 }
 
 @MainActor
+final class LoginLaunchSettingsTests: XCTestCase {
+    func test首次啟動預設開啟並註冊原生登入時啟動() {
+        let storage = FakeLoginLaunchStore()
+        let registrar = FakeLoginLaunchRegistrar()
+
+        let settings = LoginLaunchSettings(storage: storage, registrar: registrar)
+
+        XCTAssertTrue(settings.isEnabled)
+        XCTAssertEqual(registrar.requestedStates, [true])
+        XCTAssertEqual(storage.isEnabled, true)
+    }
+
+    func test關閉登入時啟動不改變喚醒排程() {
+        let now = makeDate(year: 2026, month: 6, day: 1, hour: 8, minute: 0, timeZone: .gmt)
+        let schedule = WakeSchedule(
+            isEnabled: true,
+            hour: 8,
+            minute: 45,
+            weekdays: [.monday, .friday],
+            claimedLocalDates: ["2026-06-01"],
+            monitoringStartedAt: now
+        )
+        let scheduleSettings = WakeScheduleSettings(storage: FakeWakeScheduleStore(schedule: schedule))
+        let loginSettings = LoginLaunchSettings(
+            storage: FakeLoginLaunchStore(isEnabled: true),
+            registrar: FakeLoginLaunchRegistrar()
+        )
+        let viewModel = HelloAgentViewModel(
+            settings: WakeMessageSettings(),
+            scheduleSettings: scheduleSettings,
+            executionHistory: ExecutionHistory(storage: FakeExecutionHistoryStore(), clock: { now }),
+            notificationService: FakeUserNotificationService(isAvailable: false),
+            loginLaunchSettings: loginSettings,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { _ in .succeeded }
+        )
+
+        viewModel.setLoginAtLaunchEnabled(false)
+
+        XCTAssertFalse(viewModel.loginAtLaunchEnabled)
+        XCTAssertEqual(scheduleSettings.schedule, schedule)
+    }
+
+    func test原生登入註冊失敗時保留既有狀態並顯示警告() {
+        let storage = FakeLoginLaunchStore(isEnabled: false)
+        let registrar = FakeLoginLaunchRegistrar()
+        let settings = LoginLaunchSettings(storage: storage, registrar: registrar)
+        registrar.error = LoginLaunchRegistrationError.requiresApproval
+
+        settings.setEnabled(true)
+
+        XCTAssertFalse(settings.isEnabled)
+        XCTAssertEqual(storage.isEnabled, false)
+        XCTAssertEqual(settings.warning, "登入時啟動需要在系統設定中核准。")
+    }
+
+    func testApp維持MenuBarOnly不出現在Dock() {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool, true)
+    }
+
+    private static func calendar(timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
+@MainActor
 final class WakeScheduleTests: XCTestCase {
     func test首次啟動排程預設為停用平日0630() {
         let settings = WakeScheduleSettings(storage: FakeWakeScheduleStore())
@@ -639,6 +708,36 @@ private final class FakeUserNotificationService: UserNotificationServing {
             return
         }
         messages.append((title, body))
+    }
+}
+
+@MainActor
+private final class FakeLoginLaunchStore: LoginLaunchStoring {
+    var isEnabled: Bool?
+
+    init(isEnabled: Bool? = nil) {
+        self.isEnabled = isEnabled
+    }
+
+    func loadLoginLaunchEnabled() -> Bool? {
+        isEnabled
+    }
+
+    func saveLoginLaunchEnabled(_ isEnabled: Bool) {
+        self.isEnabled = isEnabled
+    }
+}
+
+@MainActor
+private final class FakeLoginLaunchRegistrar: LoginLaunchRegistering {
+    private(set) var requestedStates: [Bool] = []
+    var error: Error?
+
+    func setEnabled(_ isEnabled: Bool) throws {
+        requestedStates.append(isEnabled)
+        if let error {
+            throw error
+        }
     }
 }
 

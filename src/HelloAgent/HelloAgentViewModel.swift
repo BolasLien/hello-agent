@@ -14,12 +14,15 @@ final class HelloAgentViewModel: ObservableObject {
     @Published private(set) var executionRecords: [ExecutionRecord]
     @Published private(set) var latestResultDescription: String
     @Published private(set) var notificationWarning: String?
+    @Published private(set) var loginAtLaunchEnabled: Bool
+    @Published private(set) var loginAtLaunchWarning: String?
 
     private let controller: HelloAgentController
     private let scheduleSettings: WakeScheduleSettings
     private let scheduleCoordinator: WakeScheduleCoordinator
     private let executionHistory: ExecutionHistory
     private let notificationService: UserNotificationServing
+    private let loginLaunchSettings: LoginLaunchSettings
     private let calendarProvider: WakeScheduleCoordinator.CalendarProvider
     private var schedulerTimer: Timer?
     private var wakeObserver: NSObjectProtocol?
@@ -35,6 +38,10 @@ final class HelloAgentViewModel: ObservableObject {
             storage: isUITesting ? InMemoryExecutionHistoryStore() : UserDefaultsExecutionHistoryStore()
         )
         let notificationService = SystemUserNotificationService()
+        let loginLaunchSettings = LoginLaunchSettings(
+            storage: isUITesting ? InMemoryLoginLaunchStore() : UserDefaultsLoginLaunchStore(),
+            registrar: isUITesting ? InMemoryLoginLaunchRegistrar() : SystemLoginLaunchRegistrar()
+        )
 
         let interactionRunner: HelloAgentController.InteractionRunner
         if ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing-hanging") {
@@ -64,6 +71,7 @@ final class HelloAgentViewModel: ObservableObject {
             scheduleSettings: scheduleSettings,
             executionHistory: executionHistory,
             notificationService: notificationService,
+            loginLaunchSettings: loginLaunchSettings,
             runInteraction: interactionRunner
         )
     }
@@ -73,6 +81,7 @@ final class HelloAgentViewModel: ObservableObject {
         scheduleSettings: WakeScheduleSettings? = nil,
         executionHistory: ExecutionHistory? = nil,
         notificationService: UserNotificationServing? = nil,
+        loginLaunchSettings: LoginLaunchSettings? = nil,
         retryDelay: @escaping HelloAgentController.RetryDelay = { duration in try await Task.sleep(for: duration) },
         clock: @escaping WakeScheduleCoordinator.Clock = Date.init,
         calendarProvider: @escaping WakeScheduleCoordinator.CalendarProvider = { .autoupdatingCurrent },
@@ -81,6 +90,9 @@ final class HelloAgentViewModel: ObservableObject {
         let scheduleSettings = scheduleSettings ?? WakeScheduleSettings()
         let executionHistory = executionHistory ?? ExecutionHistory()
         let notificationService = notificationService ?? SystemUserNotificationService()
+        let loginLaunchSettings = loginLaunchSettings ?? LoginLaunchSettings(
+            registrar: InMemoryLoginLaunchRegistrar()
+        )
         let schedule = scheduleSettings.schedule
         wakeMessageDraft = settings.wakeMessage.value
         scheduleIsEnabled = schedule.isEnabled
@@ -90,6 +102,8 @@ final class HelloAgentViewModel: ObservableObject {
         executionRecords = executionHistory.records
         latestResultDescription = executionHistory.records.first?.result.displayText ?? "尚無紀錄"
         notificationWarning = notificationService.isAvailable ? nil : "通知權限不可用，排程仍會繼續執行。"
+        loginAtLaunchEnabled = loginLaunchSettings.isEnabled
+        loginAtLaunchWarning = loginLaunchSettings.warning
         controller = HelloAgentController(
             settings: settings,
             retryDelay: retryDelay,
@@ -99,6 +113,7 @@ final class HelloAgentViewModel: ObservableObject {
         self.scheduleSettings = scheduleSettings
         self.executionHistory = executionHistory
         self.notificationService = notificationService
+        self.loginLaunchSettings = loginLaunchSettings
         self.calendarProvider = calendarProvider
         scheduleCoordinator = WakeScheduleCoordinator(
             settings: scheduleSettings,
@@ -192,6 +207,12 @@ final class HelloAgentViewModel: ObservableObject {
 
     func requestNotificationAuthorization() {
         notificationService.requestAuthorization()
+    }
+
+    func setLoginAtLaunchEnabled(_ isEnabled: Bool) {
+        loginLaunchSettings.setEnabled(isEnabled)
+        loginAtLaunchEnabled = loginLaunchSettings.isEnabled
+        loginAtLaunchWarning = loginLaunchSettings.warning
     }
 
     private func startSchedulerTimer() {
@@ -294,4 +315,22 @@ private final class InMemoryExecutionHistoryStore: ExecutionHistoryStoring {
     func saveExecutionHistory(_ state: ExecutionHistoryState) {
         self.state = state
     }
+}
+
+@MainActor
+private final class InMemoryLoginLaunchStore: LoginLaunchStoring {
+    private var isEnabled: Bool?
+
+    func loadLoginLaunchEnabled() -> Bool? {
+        isEnabled
+    }
+
+    func saveLoginLaunchEnabled(_ isEnabled: Bool) {
+        self.isEnabled = isEnabled
+    }
+}
+
+@MainActor
+private final class InMemoryLoginLaunchRegistrar: LoginLaunchRegistering {
+    func setEnabled(_: Bool) throws {}
 }

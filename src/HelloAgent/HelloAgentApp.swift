@@ -102,6 +102,26 @@ private struct HelloAgentSettingsView: View {
                 }
             }
 
+            Section("登入時啟動") {
+                Toggle(
+                    "登入 Mac 時自動啟動 Hello Agent",
+                    isOn: Binding(
+                        get: { viewModel.loginAtLaunchEnabled },
+                        set: viewModel.setLoginAtLaunchEnabled
+                    )
+                )
+
+                if !viewModel.loginAtLaunchEnabled {
+                    Text("關閉登入時啟動時，Hello Agent 必須保持執行，喚醒排程才能觸發。")
+                        .foregroundStyle(.orange)
+                }
+
+                if let loginAtLaunchWarning = viewModel.loginAtLaunchWarning {
+                    Text(loginAtLaunchWarning)
+                        .foregroundStyle(.red)
+                }
+            }
+
             if let notificationWarning = viewModel.notificationWarning {
                 Section("通知") {
                     Text(notificationWarning)
@@ -131,6 +151,6 @@ private struct HelloAgentSettingsView: View {
             }
         }
         .padding()
-        .frame(width: 460, height: 620)
+        .frame(width: 460, height: 700)
     }
 }
