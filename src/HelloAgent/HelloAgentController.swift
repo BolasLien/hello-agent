@@ -58,56 +58,148 @@ enum ImmediateRunState: Equatable {
 @MainActor
 final class HelloAgentController {
     typealias InteractionRunner = (WakeMessage) async -> WakeInteractionOutcome
+    typealias RetryDelay = @Sendable (Duration) async throws -> Void
+
+    private static let retryInterval: Duration = .seconds(5 * 60)
+    private static let maximumScheduledAttempts = 3
 
     let settings: WakeMessageSettings
     private let runInteraction: InteractionRunner
-    private var interactionTask: Task<Void, Never>?
+    private let retryDelay: RetryDelay
+    private var interactionTask: Task<WakeInteractionOutcome, Never>?
+    private var interactionID: UUID?
+    private var scheduledTask: Task<Void, Never>?
+    private var scheduledTaskID: UUID?
 
     private(set) var state: ImmediateRunState = .idle
     var onStateChange: ((ImmediateRunState) -> Void)?
 
     init(
         settings: WakeMessageSettings,
+        retryDelay: @escaping RetryDelay = { duration in try await Task.sleep(for: duration) },
         runInteraction: @escaping InteractionRunner
     ) {
         self.settings = settings
+        self.retryDelay = retryDelay
         self.runInteraction = runInteraction
     }
 
     func runNow() {
-        startInteraction()
-    }
-
-    func runScheduledInteraction() {
-        startInteraction()
-    }
-
-    private func startInteraction() {
         guard interactionTask == nil else {
             return
         }
 
-        transition(to: .inProgress)
-        let wakeMessage = settings.wakeMessage
-        interactionTask = Task { [weak self, runInteraction] in
-            let outcome = await runInteraction(wakeMessage)
-            self?.finish(outcome)
+        startInteraction(with: settings.wakeMessage)
+    }
+
+    func runScheduledInteraction() {
+        guard scheduledTask == nil else {
+            return
         }
+
+        transition(to: .inProgress)
+        let wakeMessageSnapshot = settings.wakeMessage
+        let taskID = UUID()
+        scheduledTaskID = taskID
+        scheduledTask = Task { [weak self] in
+            guard let self else {
+                return
+            }
+            let outcome = await self.runScheduledAttempts(using: wakeMessageSnapshot)
+            self.finishScheduledInteraction(outcome, taskID: taskID)
+        }
+    }
+
+    @discardableResult
+    private func startInteraction(with wakeMessage: WakeMessage) -> Task<WakeInteractionOutcome, Never> {
+        transition(to: .inProgress)
+        let taskID = UUID()
+        interactionID = taskID
+        let task = Task { [runInteraction] in
+            let outcome = await runInteraction(wakeMessage)
+            return Task.isCancelled ? .cancelled : outcome
+        }
+        interactionTask = task
+        Task { [weak self] in
+            let outcome = await task.value
+            self?.finishInteraction(outcome, taskID: taskID)
+        }
+        return task
     }
 
     func cancelInteraction() {
         interactionTask?.cancel()
+        scheduledTask?.cancel()
     }
 
-    private func finish(_ outcome: WakeInteractionOutcome) {
+    private func runScheduledAttempts(using wakeMessage: WakeMessage) async -> WakeInteractionOutcome {
+        for attempt in 0 ..< Self.maximumScheduledAttempts {
+            guard !Task.isCancelled else {
+                return .cancelled
+            }
+
+            let outcome = await runOrShareInteraction(using: wakeMessage)
+            guard !Task.isCancelled else {
+                return .cancelled
+            }
+
+            switch outcome {
+            case .succeeded, .cancelled:
+                return outcome
+            case .failed:
+                guard attempt < Self.maximumScheduledAttempts - 1 else {
+                    return outcome
+                }
+                do {
+                    try await retryDelay(Self.retryInterval)
+                } catch {
+                    return .cancelled
+                }
+            }
+        }
+
+        return .cancelled
+    }
+
+    private func runOrShareInteraction(using wakeMessage: WakeMessage) async -> WakeInteractionOutcome {
+        if let interactionTask {
+            return await interactionTask.value
+        }
+
+        return await startInteraction(with: wakeMessage).value
+    }
+
+    private func finishInteraction(_ outcome: WakeInteractionOutcome, taskID: UUID) {
+        guard interactionID == taskID else {
+            return
+        }
+
         interactionTask = nil
+        interactionID = nil
+        guard scheduledTask == nil else {
+            return
+        }
+        transition(to: state(for: outcome))
+    }
+
+    private func finishScheduledInteraction(_ outcome: WakeInteractionOutcome, taskID: UUID) {
+        guard scheduledTaskID == taskID else {
+            return
+        }
+
+        scheduledTask = nil
+        scheduledTaskID = nil
+        transition(to: state(for: outcome))
+    }
+
+    private func state(for outcome: WakeInteractionOutcome) -> ImmediateRunState {
         switch outcome {
         case .succeeded:
-            transition(to: .succeeded)
+            return .succeeded
         case .failed(let failure):
-            transition(to: .failed(failure))
+            return .failed(failure)
         case .cancelled:
-            transition(to: .cancelled)
+            return .cancelled
         }
     }
 

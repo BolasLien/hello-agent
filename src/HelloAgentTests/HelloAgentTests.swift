@@ -325,6 +325,192 @@ final class HelloAgentControllerTests: XCTestCase {
         await Task.yield()
         XCTAssertEqual(cancelledInvocationCount, 1)
     }
+
+    @MainActor
+    func test排程失敗時以開始時訊息每五分鐘最多重試兩次() async {
+        let retryDelay = ManualSleeper()
+        let settings = WakeMessageSettings(wakeMessage: "第一次訊息")
+        var receivedMessages: [String] = []
+        var outcomes: [WakeInteractionOutcome] = [
+            .failed(.cliExecutionFailed),
+            .failed(.cliExecutionFailed),
+            .succeeded,
+        ]
+        let controller = HelloAgentController(
+            settings: settings,
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            runInteraction: { message in
+                receivedMessages.append(message.value)
+                return outcomes.removeFirst()
+            }
+        )
+
+        controller.runScheduledInteraction()
+        await eventually { receivedMessages.count == 1 }
+        XCTAssertTrue(settings.updateWakeMessage("下一次互動才用這則訊息"))
+
+        await retryDelay.waitUntilSleeping()
+        let firstRequestedDurations = await retryDelay.requestedDurations
+        XCTAssertEqual(firstRequestedDurations, [.seconds(5 * 60)])
+        await retryDelay.triggerTimeout()
+        await eventually { receivedMessages.count == 2 }
+
+        await retryDelay.waitUntilSleeping()
+        let secondRequestedDurations = await retryDelay.requestedDurations
+        XCTAssertEqual(secondRequestedDurations, [.seconds(5 * 60), .seconds(5 * 60)])
+        await retryDelay.triggerTimeout()
+        await eventually { controller.state == .succeeded }
+
+        XCTAssertEqual(receivedMessages, ["第一次訊息", "第一次訊息", "第一次訊息"])
+    }
+
+    @MainActor
+    func test排程第三次失敗後停止且不再排定重試() async {
+        let retryDelay = ManualSleeper()
+        var invocationCount = 0
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            runInteraction: { _ in
+                invocationCount += 1
+                return .failed(.cliExecutionFailed)
+            }
+        )
+
+        controller.runScheduledInteraction()
+        await retryDelay.waitUntilSleeping()
+        await retryDelay.triggerTimeout()
+        await retryDelay.waitUntilSleeping()
+        await retryDelay.triggerTimeout()
+        await eventually { controller.state == .failed(.cliExecutionFailed) }
+        await Task.yield()
+
+        XCTAssertEqual(invocationCount, 3)
+        let requestedDurations = await retryDelay.requestedDurations
+        XCTAssertEqual(requestedDurations, [.seconds(5 * 60), .seconds(5 * 60)])
+    }
+
+    @MainActor
+    func test排程與立即執行碰撞時共用成功結果且不啟動第二個程序() async {
+        let started = expectation(description: "manual interaction started")
+        let release = expectation(description: "manual interaction released")
+        var invocationCount = 0
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            runInteraction: { _ in
+                invocationCount += 1
+                started.fulfill()
+                await self.fulfillment(of: [release], timeout: 1)
+                return .succeeded
+            }
+        )
+
+        controller.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        controller.runScheduledInteraction()
+        release.fulfill()
+        await eventually { controller.state == .succeeded }
+
+        XCTAssertEqual(invocationCount, 1)
+    }
+
+    @MainActor
+    func test共用的立即執行失敗後排程以自身快照重試() async {
+        let retryDelay = ManualSleeper()
+        let started = expectation(description: "manual interaction started")
+        let release = expectation(description: "manual interaction released")
+        let settings = WakeMessageSettings(wakeMessage: "排程訊息快照")
+        var receivedMessages: [String] = []
+        var invocationCount = 0
+        let controller = HelloAgentController(
+            settings: settings,
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            runInteraction: { message in
+                invocationCount += 1
+                receivedMessages.append(message.value)
+                if invocationCount == 1 {
+                    started.fulfill()
+                    await self.fulfillment(of: [release], timeout: 1)
+                    return .failed(.cliExecutionFailed)
+                }
+                return .succeeded
+            }
+        )
+
+        controller.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        controller.runScheduledInteraction()
+        XCTAssertTrue(settings.updateWakeMessage("下一次互動訊息"))
+        release.fulfill()
+
+        await retryDelay.waitUntilSleeping()
+        let requestedDurations = await retryDelay.requestedDurations
+        XCTAssertEqual(requestedDurations, [.seconds(5 * 60)])
+        await retryDelay.triggerTimeout()
+        await eventually { controller.state == .succeeded }
+
+        XCTAssertEqual(invocationCount, 2)
+        XCTAssertEqual(receivedMessages, ["排程訊息快照", "排程訊息快照"])
+    }
+
+    @MainActor
+    func test取消共用中的排程會停止互動且不重試() async {
+        let retryDelay = ManualSleeper()
+        let started = expectation(description: "manual interaction started")
+        var invocationCount = 0
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            runInteraction: { _ in
+                invocationCount += 1
+                started.fulfill()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return .cancelled
+            }
+        )
+
+        controller.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        controller.runScheduledInteraction()
+        controller.cancelInteraction()
+        await eventually { controller.state == .cancelled }
+        await Task.yield()
+
+        XCTAssertEqual(invocationCount, 1)
+        let requestedDurations = await retryDelay.requestedDurations
+        XCTAssertEqual(requestedDurations, [])
+    }
+
+    @MainActor
+    func test取消由排程啟動的互動會停止且不重試() async {
+        let retryDelay = ManualSleeper()
+        let started = expectation(description: "scheduled interaction started")
+        var invocationCount = 0
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            runInteraction: { _ in
+                invocationCount += 1
+                started.fulfill()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return .cancelled
+            }
+        )
+
+        controller.runScheduledInteraction()
+        await fulfillment(of: [started], timeout: 1)
+        controller.cancelInteraction()
+        await eventually { controller.state == .cancelled }
+        await Task.yield()
+
+        XCTAssertEqual(invocationCount, 1)
+        let requestedDurations = await retryDelay.requestedDurations
+        XCTAssertEqual(requestedDurations, [])
+    }
 }
 
 final class CodexCLIAdapterTests: XCTestCase {
