@@ -19,12 +19,14 @@ enum ExecutionResult: Codable, Equatable {
     case failed(WakeInteractionFailure)
     case cancelled
     case interrupted
+    case missedSchedule
 
     private enum Kind: String, Codable {
         case succeeded
         case failed
         case cancelled
         case interrupted
+        case missedSchedule
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -43,6 +45,8 @@ enum ExecutionResult: Codable, Equatable {
             self = .cancelled
         case .interrupted:
             self = .interrupted
+        case .missedSchedule:
+            self = .missedSchedule
         }
     }
 
@@ -58,6 +62,8 @@ enum ExecutionResult: Codable, Equatable {
             try container.encode(Kind.cancelled, forKey: .kind)
         case .interrupted:
             try container.encode(Kind.interrupted, forKey: .kind)
+        case .missedSchedule:
+            try container.encode(Kind.missedSchedule, forKey: .kind)
         }
     }
 
@@ -71,6 +77,8 @@ enum ExecutionResult: Codable, Equatable {
             return "互動已取消"
         case .interrupted:
             return "互動中斷"
+        case .missedSchedule:
+            return "錯過排程"
         }
     }
 }
@@ -235,6 +243,18 @@ final class ExecutionHistory {
                 result: ExecutionResult(outcome: outcome),
                 attemptCount: attemptCount,
                 errorSummary: outcome.errorSummary
+            )
+        )
+    }
+
+    func recordMissedSchedule(at timestamp: Date) {
+        appendRecord(
+            ExecutionRecord(
+                timestamp: timestamp,
+                source: .scheduled,
+                result: .missedSchedule,
+                attemptCount: 0,
+                errorSummary: nil
             )
         )
     }

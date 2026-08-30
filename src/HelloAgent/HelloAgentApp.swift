@@ -102,6 +102,16 @@ private struct HelloAgentSettingsView: View {
                 }
             }
 
+            if let notificationWarning = viewModel.notificationWarning {
+                Section("通知") {
+                    Text(notificationWarning)
+                        .foregroundStyle(.orange)
+                    Button("允許通知") {
+                        viewModel.requestNotificationAuthorization()
+                    }
+                }
+            }
+
             Section("執行紀錄（最近 30 天）") {
                 if viewModel.executionRecords.isEmpty {
                     Text("尚無執行紀錄")

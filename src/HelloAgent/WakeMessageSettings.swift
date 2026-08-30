@@ -75,7 +75,8 @@ struct WakeSchedule: Codable, Equatable {
         hour: 6,
         minute: 30,
         weekdays: ScheduledWeekday.weekdays,
-        claimedLocalDates: []
+        claimedLocalDates: [],
+        monitoringStartedAt: nil
     )
 
     var isEnabled: Bool
@@ -86,6 +87,10 @@ struct WakeSchedule: Codable, Equatable {
     // This is the minimum durable state needed to enforce the once-per-local-date
     // scheduling guarantee. It deliberately contains no wake message, response, or CLI output.
     var claimedLocalDates: Set<String>
+
+    // Missed schedules are only detected while a schedule configuration is active.
+    // This prevents a newly enabled schedule from being applied retroactively.
+    var monitoringStartedAt: Date?
 }
 
 @MainActor
@@ -123,17 +128,36 @@ final class UserDefaultsWakeScheduleStore: WakeScheduleStoring {
 
 @MainActor
 final class WakeScheduleSettings {
+    typealias Clock = () -> Date
+
     private let storage: WakeScheduleStoring
+    private let clock: Clock
     private(set) var schedule: WakeSchedule
 
-    init(storage: WakeScheduleStoring? = nil) {
+    init(
+        storage: WakeScheduleStoring? = nil,
+        clock: @escaping Clock = Date.init
+    ) {
         let storage = storage ?? UserDefaultsWakeScheduleStore()
         self.storage = storage
+        self.clock = clock
         schedule = storage.loadWakeSchedule() ?? .default
+        if schedule.isEnabled, schedule.monitoringStartedAt == nil {
+            schedule.monitoringStartedAt = Calendar.autoupdatingCurrent.date(
+                byAdding: .day,
+                value: -30,
+                to: clock()
+            )
+            persist()
+        }
     }
 
     func setEnabled(_ isEnabled: Bool) {
+        guard schedule.isEnabled != isEnabled else {
+            return
+        }
         schedule.isEnabled = isEnabled
+        schedule.monitoringStartedAt = isEnabled ? clock() : nil
         persist()
     }
 
@@ -143,6 +167,7 @@ final class WakeScheduleSettings {
         }
         schedule.hour = hour
         schedule.minute = minute
+        restartMonitoringIfNeeded()
         persist()
     }
 
@@ -152,6 +177,7 @@ final class WakeScheduleSettings {
         } else {
             schedule.weekdays.remove(weekday)
         }
+        restartMonitoringIfNeeded()
         persist()
     }
 
@@ -162,6 +188,13 @@ final class WakeScheduleSettings {
 
     private func persist() {
         storage.saveWakeSchedule(schedule)
+    }
+
+    private func restartMonitoringIfNeeded() {
+        guard schedule.isEnabled else {
+            return
+        }
+        schedule.monitoringStartedAt = clock()
     }
 }
 
@@ -212,6 +245,53 @@ final class WakeScheduleCoordinator {
         // wall-clock rollback, and timezone rollback cannot invoke it twice.
         settings.claim(localDate: localDate)
         runInteraction()
+    }
+
+    func recordMissedSchedules(_ recordMissedSchedule: (Date) -> Void) -> Int {
+        let schedule = settings.schedule
+        guard schedule.isEnabled,
+              !schedule.weekdays.isEmpty,
+              let monitoringStartedAt = schedule.monitoringStartedAt else {
+            return 0
+        }
+
+        let now = clock()
+        let calendar = calendarProvider()
+        guard let retentionStart = calendar.date(byAdding: .day, value: -30, to: now) else {
+            return 0
+        }
+
+        var day = calendar.startOfDay(for: max(monitoringStartedAt, retentionStart))
+        let lastDay = calendar.startOfDay(for: now)
+        var missedCount = 0
+        while day <= lastDay {
+            defer {
+                day = calendar.date(byAdding: .day, value: 1, to: day) ?? lastDay.addingTimeInterval(1)
+            }
+
+            guard let weekday = ScheduledWeekday(rawValue: calendar.component(.weekday, from: day)),
+                  schedule.weekdays.contains(weekday),
+                  let scheduledAt = calendar.date(
+                    bySettingHour: schedule.hour,
+                    minute: schedule.minute,
+                    second: 0,
+                    of: day
+                  ),
+                  scheduledAt >= monitoringStartedAt,
+                  scheduledAt < now else {
+                continue
+            }
+
+            let localDate = Self.localDateKey(for: scheduledAt, calendar: calendar)
+            guard !schedule.claimedLocalDates.contains(localDate) else {
+                continue
+            }
+
+            settings.claim(localDate: localDate)
+            recordMissedSchedule(scheduledAt)
+            missedCount += 1
+        }
+        return missedCount
     }
 
     func nextRun() -> Date? {

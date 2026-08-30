@@ -74,6 +74,7 @@ final class HelloAgentController {
 
     private(set) var state: ImmediateRunState = .idle
     var onStateChange: ((ImmediateRunState) -> Void)?
+    var onScheduledInteractionCompletion: ((WakeInteractionOutcome) -> Void)?
 
     init(
         settings: WakeMessageSettings,
@@ -135,6 +136,7 @@ final class HelloAgentController {
                     attemptCount: result.attemptCount
                 )
             }
+            self.onScheduledInteractionCompletion?(result.outcome)
             self.finishScheduledInteraction(result.outcome, taskID: taskID)
         }
     }

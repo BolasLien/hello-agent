@@ -264,6 +264,198 @@ final class ExecutionHistoryTests: XCTestCase {
 }
 
 @MainActor
+final class MissedScheduleNotificationTests: XCTestCase {
+    func test啟動時記錄多日錯過排程但不補送且只通知一次() {
+        let now = makeDate(year: 2026, month: 6, day: 3, hour: 8, minute: 0, timeZone: .gmt)
+        let scheduleSettings = WakeScheduleSettings(
+            storage: FakeWakeScheduleStore(schedule: WakeSchedule(
+                isEnabled: true,
+                hour: 6,
+                minute: 30,
+                weekdays: [.monday, .tuesday],
+                claimedLocalDates: [],
+                monitoringStartedAt: makeDate(
+                    year: 2026,
+                    month: 5,
+                    day: 31,
+                    hour: 0,
+                    minute: 0,
+                    timeZone: .gmt
+                )
+            ))
+        )
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore(), clock: { now })
+        let notifications = FakeUserNotificationService(isAvailable: true)
+        var invocationCount = 0
+
+        let viewModel = HelloAgentViewModel(
+            settings: WakeMessageSettings(),
+            scheduleSettings: scheduleSettings,
+            executionHistory: history,
+            notificationService: notifications,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { _ in
+                invocationCount += 1
+                return .succeeded
+            }
+        )
+
+        XCTAssertEqual(invocationCount, 0, "錯過排程不得補送互動")
+        XCTAssertEqual(viewModel.executionRecords.count, 2)
+        XCTAssertTrue(viewModel.executionRecords.allSatisfy { $0.result == .missedSchedule })
+        XCTAssertTrue(viewModel.executionRecords.allSatisfy { $0.attemptCount == 0 })
+        XCTAssertEqual(notifications.messages.count, 1, "同批缺口只發一則彙總通知")
+
+        viewModel.evaluateScheduledWake()
+        XCTAssertEqual(viewModel.executionRecords.count, 2, "已記錄的缺口不得重複記錄")
+        XCTAssertEqual(notifications.messages.count, 1)
+    }
+
+    func test通知權限拒絕不阻擋錯過排程紀錄或Menu狀態() {
+        let now = makeDate(year: 2026, month: 6, day: 1, hour: 8, minute: 0, timeZone: .gmt)
+        let scheduleSettings = WakeScheduleSettings(
+            storage: FakeWakeScheduleStore(schedule: WakeSchedule(
+                isEnabled: true,
+                hour: 6,
+                minute: 30,
+                weekdays: [.monday],
+                claimedLocalDates: [],
+                monitoringStartedAt: makeDate(
+                    year: 2026,
+                    month: 5,
+                    day: 31,
+                    hour: 0,
+                    minute: 0,
+                    timeZone: .gmt
+                )
+            ))
+        )
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore(), clock: { now })
+        let notifications = FakeUserNotificationService(isAvailable: false)
+        let viewModel = HelloAgentViewModel(
+            settings: WakeMessageSettings(),
+            scheduleSettings: scheduleSettings,
+            executionHistory: history,
+            notificationService: notifications,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { _ in .succeeded }
+        )
+
+        XCTAssertEqual(viewModel.executionRecords.first?.result, .missedSchedule)
+        XCTAssertEqual(viewModel.latestResultDescription, "錯過排程")
+        XCTAssertNotNil(viewModel.notificationWarning)
+        XCTAssertTrue(notifications.messages.isEmpty)
+    }
+
+    func test既有啟用排程升級後仍掃描最近30天缺口() {
+        let now = makeDate(year: 2026, month: 6, day: 3, hour: 8, minute: 0, timeZone: .gmt)
+        let legacySchedule = WakeSchedule(
+            isEnabled: true,
+            hour: 6,
+            minute: 30,
+            weekdays: [.monday],
+            claimedLocalDates: [],
+            monitoringStartedAt: nil
+        )
+        let scheduleSettings = WakeScheduleSettings(
+            storage: FakeWakeScheduleStore(schedule: legacySchedule),
+            clock: { now }
+        )
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore(), clock: { now })
+        let notifications = FakeUserNotificationService(isAvailable: true)
+        let viewModel = HelloAgentViewModel(
+            settings: WakeMessageSettings(),
+            scheduleSettings: scheduleSettings,
+            executionHistory: history,
+            notificationService: notifications,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { _ in .succeeded }
+        )
+
+        XCTAssertNotNil(scheduleSettings.schedule.monitoringStartedAt)
+        XCTAssertFalse(viewModel.executionRecords.isEmpty)
+        XCTAssertEqual(notifications.messages.count, 1)
+    }
+
+    func test排程最終失敗才通知而成功保持安靜() async {
+        let retryDelay = ManualSleeper()
+        let now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: .gmt)
+        let scheduleSettings = WakeScheduleSettings(
+            storage: FakeWakeScheduleStore(schedule: WakeSchedule(
+                isEnabled: true,
+                hour: 6,
+                minute: 30,
+                weekdays: [.monday],
+                claimedLocalDates: [],
+                monitoringStartedAt: now
+            ))
+        )
+        let notifications = FakeUserNotificationService(isAvailable: true)
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore(), clock: { now })
+        let viewModel = HelloAgentViewModel(
+            settings: WakeMessageSettings(),
+            scheduleSettings: scheduleSettings,
+            executionHistory: history,
+            notificationService: notifications,
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { _ in .failed(.cliExecutionFailed) }
+        )
+
+        viewModel.evaluateScheduledWake()
+        await retryDelay.waitUntilSleeping()
+        await retryDelay.triggerTimeout()
+        await retryDelay.waitUntilSleeping()
+        await retryDelay.triggerTimeout()
+        await eventually { notifications.messages.count == 1 }
+
+        XCTAssertEqual(viewModel.executionRecords.first?.result, .failed(.cliExecutionFailed))
+        XCTAssertEqual(viewModel.executionRecords.first?.attemptCount, 3)
+    }
+
+    func test排程成功保持安靜() async {
+        let now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: .gmt)
+        let scheduleSettings = WakeScheduleSettings(
+            storage: FakeWakeScheduleStore(schedule: WakeSchedule(
+                isEnabled: true,
+                hour: 6,
+                minute: 30,
+                weekdays: [.monday],
+                claimedLocalDates: [],
+                monitoringStartedAt: now
+            ))
+        )
+        let notifications = FakeUserNotificationService(isAvailable: true)
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore(), clock: { now })
+        let viewModel = HelloAgentViewModel(
+            settings: WakeMessageSettings(),
+            scheduleSettings: scheduleSettings,
+            executionHistory: history,
+            notificationService: notifications,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { _ in .succeeded }
+        )
+
+        viewModel.evaluateScheduledWake()
+        await eventually { viewModel.executionRecords.count == 1 }
+
+        XCTAssertEqual(viewModel.executionRecords.first?.result, .succeeded)
+        XCTAssertTrue(notifications.messages.isEmpty)
+    }
+
+    private static func calendar(timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
+@MainActor
 final class WakeScheduleTests: XCTestCase {
     func test首次啟動排程預設為停用平日0630() {
         let settings = WakeScheduleSettings(storage: FakeWakeScheduleStore())
@@ -413,12 +605,40 @@ final class WakeScheduleTests: XCTestCase {
 private final class FakeWakeScheduleStore: WakeScheduleStoring {
     private var schedule: WakeSchedule?
 
+    init(schedule: WakeSchedule? = nil) {
+        self.schedule = schedule
+    }
+
     func loadWakeSchedule() -> WakeSchedule? {
         schedule
     }
 
     func saveWakeSchedule(_ schedule: WakeSchedule) {
         self.schedule = schedule
+    }
+}
+
+@MainActor
+private final class FakeUserNotificationService: UserNotificationServing {
+    var isAvailable: Bool
+    var onAvailabilityChange: ((Bool) -> Void)?
+    private(set) var messages: [(title: String, body: String)] = []
+
+    init(isAvailable: Bool) {
+        self.isAvailable = isAvailable
+    }
+
+    func refreshAvailability() {
+        onAvailabilityChange?(isAvailable)
+    }
+
+    func requestAuthorization() {}
+
+    func send(title: String, body: String) {
+        guard isAvailable else {
+            return
+        }
+        messages.append((title, body))
     }
 }
 

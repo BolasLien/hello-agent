@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -12,13 +13,16 @@ final class HelloAgentViewModel: ObservableObject {
     @Published private(set) var nextRunDescription: String
     @Published private(set) var executionRecords: [ExecutionRecord]
     @Published private(set) var latestResultDescription: String
+    @Published private(set) var notificationWarning: String?
 
     private let controller: HelloAgentController
     private let scheduleSettings: WakeScheduleSettings
     private let scheduleCoordinator: WakeScheduleCoordinator
     private let executionHistory: ExecutionHistory
+    private let notificationService: UserNotificationServing
     private let calendarProvider: WakeScheduleCoordinator.CalendarProvider
     private var schedulerTimer: Timer?
+    private var wakeObserver: NSObjectProtocol?
 
     convenience init() {
         let settings = WakeMessageSettings()
@@ -30,6 +34,7 @@ final class HelloAgentViewModel: ObservableObject {
         let executionHistory = ExecutionHistory(
             storage: isUITesting ? InMemoryExecutionHistoryStore() : UserDefaultsExecutionHistoryStore()
         )
+        let notificationService = SystemUserNotificationService()
 
         let interactionRunner: HelloAgentController.InteractionRunner
         if ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing-hanging") {
@@ -58,6 +63,7 @@ final class HelloAgentViewModel: ObservableObject {
             settings: settings,
             scheduleSettings: scheduleSettings,
             executionHistory: executionHistory,
+            notificationService: notificationService,
             runInteraction: interactionRunner
         )
     }
@@ -66,12 +72,15 @@ final class HelloAgentViewModel: ObservableObject {
         settings: WakeMessageSettings,
         scheduleSettings: WakeScheduleSettings? = nil,
         executionHistory: ExecutionHistory? = nil,
+        notificationService: UserNotificationServing? = nil,
+        retryDelay: @escaping HelloAgentController.RetryDelay = { duration in try await Task.sleep(for: duration) },
         clock: @escaping WakeScheduleCoordinator.Clock = Date.init,
         calendarProvider: @escaping WakeScheduleCoordinator.CalendarProvider = { .autoupdatingCurrent },
         runInteraction: @escaping HelloAgentController.InteractionRunner
     ) {
         let scheduleSettings = scheduleSettings ?? WakeScheduleSettings()
         let executionHistory = executionHistory ?? ExecutionHistory()
+        let notificationService = notificationService ?? SystemUserNotificationService()
         let schedule = scheduleSettings.schedule
         wakeMessageDraft = settings.wakeMessage.value
         scheduleIsEnabled = schedule.isEnabled
@@ -80,13 +89,16 @@ final class HelloAgentViewModel: ObservableObject {
         nextRunDescription = "—"
         executionRecords = executionHistory.records
         latestResultDescription = executionHistory.records.first?.result.displayText ?? "尚無紀錄"
+        notificationWarning = notificationService.isAvailable ? nil : "通知權限不可用，排程仍會繼續執行。"
         controller = HelloAgentController(
             settings: settings,
+            retryDelay: retryDelay,
             executionHistory: executionHistory,
             runInteraction: runInteraction
         )
         self.scheduleSettings = scheduleSettings
         self.executionHistory = executionHistory
+        self.notificationService = notificationService
         self.calendarProvider = calendarProvider
         scheduleCoordinator = WakeScheduleCoordinator(
             settings: scheduleSettings,
@@ -100,12 +112,31 @@ final class HelloAgentViewModel: ObservableObject {
             self?.immediateRunState = state
             self?.refreshExecutionHistory()
         }
+        controller.onScheduledInteractionCompletion = { [weak self] outcome in
+            self?.refreshExecutionHistory()
+            guard case .failed = outcome else {
+                return
+            }
+            self?.notificationService.send(
+                title: "Hello Agent 排程異常",
+                body: "喚醒排程在所有重試後仍失敗。"
+            )
+        }
+        notificationService.onAvailabilityChange = { [weak self] isAvailable in
+            self?.notificationWarning = isAvailable ? nil : "通知權限不可用，排程仍會繼續執行。"
+        }
+        notificationService.refreshAvailability()
+        recordMissedSchedules()
         refreshSchedulePresentation()
+        installWakeObserver()
         startSchedulerTimer()
     }
 
     deinit {
         schedulerTimer?.invalidate()
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        }
     }
 
     func saveWakeMessage() {
@@ -154,8 +185,13 @@ final class HelloAgentViewModel: ObservableObject {
 
     func evaluateScheduledWake() {
         scheduleCoordinator.evaluateDueSchedule()
+        recordMissedSchedules()
         refreshSchedulePresentation()
         refreshExecutionHistory()
+    }
+
+    func requestNotificationAuthorization() {
+        notificationService.requestAuthorization()
     }
 
     private func startSchedulerTimer() {
@@ -176,6 +212,33 @@ final class HelloAgentViewModel: ObservableObject {
     private func refreshExecutionHistory() {
         executionRecords = executionHistory.records
         latestResultDescription = executionRecords.first?.result.displayText ?? "尚無紀錄"
+    }
+
+    private func recordMissedSchedules() {
+        let missedCount = scheduleCoordinator.recordMissedSchedules { [executionHistory] scheduledAt in
+            executionHistory.recordMissedSchedule(at: scheduledAt)
+        }
+        guard missedCount > 0 else {
+            return
+        }
+
+        notificationService.send(
+            title: "Hello Agent 排程異常",
+            body: "已記錄 \(missedCount) 次錯過排程，未補送互動。"
+        )
+        refreshExecutionHistory()
+    }
+
+    private func installWakeObserver() {
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.recordMissedSchedules()
+            }
+        }
     }
 
     private static func date(hour: Int, minute: Int, calendar: Calendar) -> Date {
