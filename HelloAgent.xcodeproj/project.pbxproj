@@ -14,6 +14,7 @@
 		A10000000000000000000005 /* CodexCLIAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* CodexCLIAdapter.swift */; };
 		A10000000000000000000006 /* HelloAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* HelloAgentTests.swift */; };
 		A10000000000000000000007 /* HelloAgentMenuUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* HelloAgentMenuUITests.swift */; };
+		A10000000000000000000008 /* ExecutionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* ExecutionHistory.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -33,6 +34,7 @@
 		A20000000000000000000009 /* HelloAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HelloAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000A /* HelloAgentTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HelloAgentTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000B /* HelloAgentUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HelloAgentUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2000000000000000000000C /* ExecutionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExecutionHistory.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -52,6 +54,7 @@
 				A20000000000000000000003 /* HelloAgentController.swift */,
 				A20000000000000000000004 /* WakeMessageSettings.swift */,
 				A20000000000000000000005 /* CodexCLIAdapter.swift */,
+				A2000000000000000000000C /* ExecutionHistory.swift */,
 				A20000000000000000000008 /* Info.plist */,
 			);
 			path = HelloAgent;
@@ -131,7 +134,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		A60000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001 /* HelloAgentApp.swift in Sources */, A10000000000000000000002 /* HelloAgentViewModel.swift in Sources */, A10000000000000000000003 /* HelloAgentController.swift in Sources */, A10000000000000000000004 /* WakeMessageSettings.swift in Sources */, A10000000000000000000005 /* CodexCLIAdapter.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		A60000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000001 /* HelloAgentApp.swift in Sources */, A10000000000000000000002 /* HelloAgentViewModel.swift in Sources */, A10000000000000000000003 /* HelloAgentController.swift in Sources */, A10000000000000000000004 /* WakeMessageSettings.swift in Sources */, A10000000000000000000005 /* CodexCLIAdapter.swift in Sources */, A10000000000000000000008 /* ExecutionHistory.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		A60000000000000000000002 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000006 /* HelloAgentTests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 		A60000000000000000000003 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000007 /* HelloAgentMenuUITests.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */

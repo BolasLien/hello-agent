@@ -41,6 +41,20 @@ final class HelloAgentMenuUITests: XCTestCase {
             app.descendants(matching: .any)["喚醒互動成功"].waitForExistence(timeout: 3),
             "立即執行完成後應顯示喚醒互動成功"
         )
+        XCTAssertTrue(
+            app.menuItems["最近結果：喚醒互動成功"].exists,
+            "Menu Bar 應顯示最近一次執行結果"
+        )
+
+        settingsAction.click()
+        XCTAssertTrue(
+            app.staticTexts["執行紀錄（最近 30 天）"].waitForExistence(timeout: 3),
+            "設定視窗應顯示最近 30 天的執行紀錄"
+        )
+        XCTAssertTrue(
+            app.staticTexts["立即執行：喚醒互動成功（嘗試 1 次）"].exists,
+            "設定視窗應顯示立即執行的紀錄與嘗試次數"
+        )
     }
 
     func testMenuBar進行中提供取消執行() {

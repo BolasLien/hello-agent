@@ -25,6 +25,7 @@ private struct HelloAgentMenu: View {
     var body: some View {
         Text("目標 Agent：Codex")
         Text(viewModel.immediateRunState.visibleText)
+        Text("最近結果：\(viewModel.latestResultDescription)")
         Text(viewModel.scheduleIsEnabled ? "喚醒排程：已啟用" : "喚醒排程：已停用")
         Text("下次執行：\(viewModel.nextRunDescription)")
 
@@ -100,8 +101,26 @@ private struct HelloAgentSettingsView: View {
                     )
                 }
             }
+
+            Section("執行紀錄（最近 30 天）") {
+                if viewModel.executionRecords.isEmpty {
+                    Text("尚無執行紀錄")
+                } else {
+                    ForEach(viewModel.executionRecords) { record in
+                        VStack(alignment: .leading) {
+                            Text("\(record.source.displayName)：\(record.result.displayText)（嘗試 \(record.attemptCount) 次）")
+                            Text(record.timestamp, format: .dateTime.year().month().day().hour().minute())
+                                .foregroundStyle(.secondary)
+                            if let errorSummary = record.errorSummary {
+                                Text(errorSummary)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
         }
         .padding()
-        .frame(width: 460, height: 440)
+        .frame(width: 460, height: 620)
     }
 }

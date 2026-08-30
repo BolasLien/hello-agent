@@ -10,10 +10,13 @@ final class HelloAgentViewModel: ObservableObject {
     @Published private(set) var scheduleTime: Date
     @Published private(set) var scheduledWeekdays: Set<ScheduledWeekday>
     @Published private(set) var nextRunDescription: String
+    @Published private(set) var executionRecords: [ExecutionRecord]
+    @Published private(set) var latestResultDescription: String
 
     private let controller: HelloAgentController
     private let scheduleSettings: WakeScheduleSettings
     private let scheduleCoordinator: WakeScheduleCoordinator
+    private let executionHistory: ExecutionHistory
     private let calendarProvider: WakeScheduleCoordinator.CalendarProvider
     private var schedulerTimer: Timer?
 
@@ -23,6 +26,9 @@ final class HelloAgentViewModel: ObservableObject {
             || ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing-hanging")
         let scheduleSettings = WakeScheduleSettings(
             storage: isUITesting ? InMemoryWakeScheduleStore() : UserDefaultsWakeScheduleStore()
+        )
+        let executionHistory = ExecutionHistory(
+            storage: isUITesting ? InMemoryExecutionHistoryStore() : UserDefaultsExecutionHistoryStore()
         )
 
         let interactionRunner: HelloAgentController.InteractionRunner
@@ -51,6 +57,7 @@ final class HelloAgentViewModel: ObservableObject {
         self.init(
             settings: settings,
             scheduleSettings: scheduleSettings,
+            executionHistory: executionHistory,
             runInteraction: interactionRunner
         )
     }
@@ -58,22 +65,28 @@ final class HelloAgentViewModel: ObservableObject {
     init(
         settings: WakeMessageSettings,
         scheduleSettings: WakeScheduleSettings? = nil,
+        executionHistory: ExecutionHistory? = nil,
         clock: @escaping WakeScheduleCoordinator.Clock = Date.init,
         calendarProvider: @escaping WakeScheduleCoordinator.CalendarProvider = { .autoupdatingCurrent },
         runInteraction: @escaping HelloAgentController.InteractionRunner
     ) {
         let scheduleSettings = scheduleSettings ?? WakeScheduleSettings()
+        let executionHistory = executionHistory ?? ExecutionHistory()
         let schedule = scheduleSettings.schedule
         wakeMessageDraft = settings.wakeMessage.value
         scheduleIsEnabled = schedule.isEnabled
         scheduleTime = Self.date(hour: schedule.hour, minute: schedule.minute, calendar: calendarProvider())
         scheduledWeekdays = schedule.weekdays
         nextRunDescription = "—"
+        executionRecords = executionHistory.records
+        latestResultDescription = executionHistory.records.first?.result.displayText ?? "尚無紀錄"
         controller = HelloAgentController(
             settings: settings,
+            executionHistory: executionHistory,
             runInteraction: runInteraction
         )
         self.scheduleSettings = scheduleSettings
+        self.executionHistory = executionHistory
         self.calendarProvider = calendarProvider
         scheduleCoordinator = WakeScheduleCoordinator(
             settings: scheduleSettings,
@@ -85,6 +98,7 @@ final class HelloAgentViewModel: ObservableObject {
         )
         controller.onStateChange = { [weak self] state in
             self?.immediateRunState = state
+            self?.refreshExecutionHistory()
         }
         refreshSchedulePresentation()
         startSchedulerTimer()
@@ -141,6 +155,7 @@ final class HelloAgentViewModel: ObservableObject {
     func evaluateScheduledWake() {
         scheduleCoordinator.evaluateDueSchedule()
         refreshSchedulePresentation()
+        refreshExecutionHistory()
     }
 
     private func startSchedulerTimer() {
@@ -156,6 +171,11 @@ final class HelloAgentViewModel: ObservableObject {
         nextRunDescription = scheduleCoordinator.nextRun().map {
             Self.nextRunDescription(for: $0, calendar: calendarProvider())
         } ?? "—"
+    }
+
+    private func refreshExecutionHistory() {
+        executionRecords = executionHistory.records
+        latestResultDescription = executionRecords.first?.result.displayText ?? "尚無紀錄"
     }
 
     private static func date(hour: Int, minute: Int, calendar: Calendar) -> Date {
@@ -197,5 +217,18 @@ private final class InMemoryWakeScheduleStore: WakeScheduleStoring {
 
     func saveWakeSchedule(_ schedule: WakeSchedule) {
         self.schedule = schedule
+    }
+}
+
+@MainActor
+private final class InMemoryExecutionHistoryStore: ExecutionHistoryStoring {
+    private var state: ExecutionHistoryState?
+
+    func loadExecutionHistory() -> ExecutionHistoryState? {
+        state
+    }
+
+    func saveExecutionHistory(_ state: ExecutionHistoryState) {
+        self.state = state
     }
 }

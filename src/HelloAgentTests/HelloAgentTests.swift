@@ -17,6 +17,253 @@ final class WakeMessageSettingsTests: XCTestCase {
 }
 
 @MainActor
+final class ExecutionHistoryTests: XCTestCase {
+    func test立即執行與排程保存必要且安全的metadata() async throws {
+        let suiteName = "ExecutionHistoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: .gmt)
+        let storage = UserDefaultsExecutionHistoryStore(defaults: defaults, key: "history")
+        let history = ExecutionHistory(storage: storage, clock: { now })
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(wakeMessage: "不可保存的喚醒訊息"),
+            executionHistory: history,
+            runInteraction: { _ in .failed(.authenticationFailed) }
+        )
+
+        controller.runNow()
+        await eventually { history.records.count == 1 }
+
+        let immediateRecord = try XCTUnwrap(history.records.first)
+        XCTAssertEqual(immediateRecord.timestamp, now)
+        XCTAssertEqual(immediateRecord.source, .immediate)
+        XCTAssertEqual(immediateRecord.result, .failed(.authenticationFailed))
+        XCTAssertEqual(immediateRecord.attemptCount, 1)
+        XCTAssertEqual(immediateRecord.errorSummary, "Codex 未登入或認證失敗")
+
+        let scheduledController = HelloAgentController(
+            settings: WakeMessageSettings(),
+            executionHistory: history,
+            runInteraction: { _ in .succeeded }
+        )
+        scheduledController.runScheduledInteraction()
+        await eventually { history.records.count == 2 }
+
+        let scheduledRecord = try XCTUnwrap(history.records.first { $0.source == .scheduled })
+        XCTAssertEqual(scheduledRecord.result, .succeeded)
+        XCTAssertEqual(scheduledRecord.attemptCount, 1)
+        XCTAssertNil(scheduledRecord.errorSummary)
+
+        let persistedData = try XCTUnwrap(defaults.data(forKey: "history"))
+        let persistedText = String(decoding: persistedData, as: UTF8.self)
+        XCTAssertFalse(persistedText.contains("不可保存的喚醒訊息"))
+        XCTAssertFalse(persistedText.contains("raw-codex-response"))
+        XCTAssertFalse(persistedText.contains("private-raw-error"))
+    }
+
+    func test排程最終失敗保存三次嘗試與簡短錯誤() async throws {
+        let retryDelay = ManualSleeper()
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore())
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            executionHistory: history,
+            runInteraction: { _ in .failed(.cliExecutionFailed) }
+        )
+
+        controller.runScheduledInteraction()
+        await retryDelay.waitUntilSleeping()
+        await retryDelay.triggerTimeout()
+        await retryDelay.waitUntilSleeping()
+        await retryDelay.triggerTimeout()
+        await eventually { history.records.count == 1 }
+
+        let record = try XCTUnwrap(history.records.first)
+        XCTAssertEqual(record.source, .scheduled)
+        XCTAssertEqual(record.result, .failed(.cliExecutionFailed))
+        XCTAssertEqual(record.attemptCount, 3)
+        XCTAssertEqual(record.errorSummary, "Codex 執行失敗")
+    }
+
+    func test取消的立即執行保存取消結果() async throws {
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore())
+        let started = expectation(description: "cancellable interaction started")
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            executionHistory: history,
+            runInteraction: { _ in
+                started.fulfill()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return .cancelled
+            }
+        )
+
+        controller.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        controller.cancelInteraction()
+        await eventually { history.records.count == 1 }
+
+        let record = try XCTUnwrap(history.records.first)
+        XCTAssertEqual(record.source, .immediate)
+        XCTAssertEqual(record.result, .cancelled)
+        XCTAssertEqual(record.attemptCount, 1)
+        XCTAssertNil(record.errorSummary)
+    }
+
+    func test超過30天淘汰且邊界當日保留() {
+        let now = makeDate(year: 2026, month: 7, day: 1, hour: 12, minute: 0, timeZone: .gmt)
+        let calendar = Calendar(identifier: .gregorian)
+        let storage = FakeExecutionHistoryStore(
+            state: ExecutionHistoryState(
+                records: [
+                    ExecutionRecord(
+                        timestamp: calendar.date(byAdding: .day, value: -30, to: now)!,
+                        source: .immediate,
+                        result: .succeeded,
+                        attemptCount: 1,
+                        errorSummary: nil
+                    ),
+                    ExecutionRecord(
+                        timestamp: calendar.date(byAdding: .day, value: -31, to: now)!,
+                        source: .scheduled,
+                        result: .cancelled,
+                        attemptCount: 1,
+                        errorSummary: nil
+                    ),
+                ],
+                pendingInteractions: []
+            )
+        )
+
+        let history = ExecutionHistory(storage: storage, clock: { now })
+
+        XCTAssertEqual(history.records.count, 1)
+        XCTAssertEqual(history.records.first?.timestamp, calendar.date(byAdding: .day, value: -30, to: now))
+    }
+
+    func test持續運行時讀取紀錄也會淘汰超過30天資料() {
+        var now = makeDate(year: 2026, month: 7, day: 1, hour: 12, minute: 0, timeZone: .gmt)
+        let calendar = Calendar(identifier: .gregorian)
+        let storage = FakeExecutionHistoryStore(
+            state: ExecutionHistoryState(
+                records: [
+                    ExecutionRecord(
+                        timestamp: calendar.date(byAdding: .day, value: -29, to: now)!,
+                        source: .immediate,
+                        result: .succeeded,
+                        attemptCount: 1,
+                        errorSummary: nil
+                    ),
+                ],
+                pendingInteractions: []
+            )
+        )
+        let history = ExecutionHistory(storage: storage, clock: { now })
+        now = calendar.date(byAdding: .day, value: 2, to: now)!
+
+        XCTAssertTrue(history.records.isEmpty)
+        XCTAssertTrue(storage.state?.records.isEmpty == true)
+    }
+
+    func test啟動時將未完成互動復原為中斷紀錄且不啟動Codex() {
+        let startedAt = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: .gmt)
+        let storage = FakeExecutionHistoryStore(
+            state: ExecutionHistoryState(
+                records: [],
+                pendingInteractions: [
+                    PendingExecutionInteraction(
+                        id: UUID(),
+                        startedAt: startedAt,
+                        source: .scheduled,
+                        attemptCount: 1
+                    ),
+                ]
+            )
+        )
+
+        let history = ExecutionHistory(storage: storage, clock: { startedAt.addingTimeInterval(60) })
+
+        XCTAssertEqual(history.records.count, 1)
+        XCTAssertEqual(history.records.first?.source, .scheduled)
+        XCTAssertEqual(history.records.first?.result, .interrupted)
+        XCTAssertEqual(history.records.first?.attemptCount, 1)
+        XCTAssertEqual(storage.state?.pendingInteractions, [])
+    }
+
+    func test啟動時保留重試中排程已執行的次數() {
+        let startedAt = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: .gmt)
+        let storage = FakeExecutionHistoryStore(
+            state: ExecutionHistoryState(
+                records: [],
+                pendingInteractions: [
+                    PendingExecutionInteraction(
+                        id: UUID(),
+                        startedAt: startedAt,
+                        source: .scheduled,
+                        attemptCount: 2
+                    ),
+                ]
+            )
+        )
+
+        let history = ExecutionHistory(storage: storage, clock: { startedAt.addingTimeInterval(60) })
+
+        XCTAssertEqual(history.records.first?.result, .interrupted)
+        XCTAssertEqual(history.records.first?.attemptCount, 2)
+    }
+
+    func test排程重試時更新尚未完成紀錄的嘗試次數() async throws {
+        let retryDelay = ManualSleeper()
+        let storage = FakeExecutionHistoryStore()
+        let history = ExecutionHistory(storage: storage)
+        var outcomes: [WakeInteractionOutcome] = [.failed(.cliExecutionFailed), .succeeded]
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            retryDelay: { duration in try await retryDelay.sleep(for: duration) },
+            executionHistory: history,
+            runInteraction: { _ in outcomes.removeFirst() }
+        )
+
+        controller.runScheduledInteraction()
+        await retryDelay.waitUntilSleeping()
+
+        let pendingInteraction = try XCTUnwrap(storage.state?.pendingInteractions.first)
+        XCTAssertEqual(pendingInteraction.source, .scheduled)
+        XCTAssertEqual(pendingInteraction.attemptCount, 1)
+        await retryDelay.triggerTimeout()
+        await eventually { history.records.count == 1 }
+    }
+
+    func test共用互動時立即執行與排程各自保存紀錄() async {
+        let history = ExecutionHistory(storage: FakeExecutionHistoryStore())
+        let started = expectation(description: "immediate interaction started")
+        let release = expectation(description: "shared interaction released")
+        let controller = HelloAgentController(
+            settings: WakeMessageSettings(),
+            executionHistory: history,
+            runInteraction: { _ in
+                started.fulfill()
+                await self.fulfillment(of: [release], timeout: 1)
+                return .succeeded
+            }
+        )
+
+        controller.runNow()
+        await fulfillment(of: [started], timeout: 1)
+        controller.runScheduledInteraction()
+        release.fulfill()
+        await eventually { history.records.count == 2 }
+
+        XCTAssertEqual(Set(history.records.map(\.source)), [.immediate, .scheduled])
+        XCTAssertTrue(history.records.allSatisfy { $0.result == .succeeded })
+    }
+}
+
+@MainActor
 final class WakeScheduleTests: XCTestCase {
     func test首次啟動排程預設為停用平日0630() {
         let settings = WakeScheduleSettings(storage: FakeWakeScheduleStore())
@@ -172,6 +419,23 @@ private final class FakeWakeScheduleStore: WakeScheduleStoring {
 
     func saveWakeSchedule(_ schedule: WakeSchedule) {
         self.schedule = schedule
+    }
+}
+
+@MainActor
+private final class FakeExecutionHistoryStore: ExecutionHistoryStoring {
+    var state: ExecutionHistoryState?
+
+    init(state: ExecutionHistoryState? = nil) {
+        self.state = state
+    }
+
+    func loadExecutionHistory() -> ExecutionHistoryState? {
+        state
+    }
+
+    func saveExecutionHistory(_ state: ExecutionHistoryState) {
+        self.state = state
     }
 }
 
