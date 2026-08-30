@@ -1,11 +1,17 @@
 import AppKit
 import SwiftUI
 
+#if !PROTOTYPE
 @main
 struct HelloAgentApp: App {
     @StateObject private var viewModel = HelloAgentViewModel()
 
     var body: some Scene {
+        applicationScenes
+    }
+
+    @SceneBuilder
+    private var applicationScenes: some Scene {
         MenuBarExtra {
             HelloAgentMenu(viewModel: viewModel)
         } label: {
@@ -154,3 +160,4 @@ private struct HelloAgentSettingsView: View {
         .frame(width: 460, height: 700)
     }
 }
+#endif
