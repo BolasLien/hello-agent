@@ -16,6 +16,185 @@ final class WakeMessageSettingsTests: XCTestCase {
     }
 }
 
+@MainActor
+final class WakeScheduleTests: XCTestCase {
+    func test首次啟動排程預設為停用平日0630() {
+        let settings = WakeScheduleSettings(storage: FakeWakeScheduleStore())
+
+        XCTAssertEqual(settings.schedule, .default)
+        XCTAssertFalse(settings.schedule.isEnabled)
+        XCTAssertEqual(settings.schedule.hour, 6)
+        XCTAssertEqual(settings.schedule.minute, 30)
+        XCTAssertEqual(settings.schedule.weekdays, [.monday, .tuesday, .wednesday, .thursday, .friday])
+    }
+
+    func test排程設定會透過耐久儲存跨啟動保留() {
+        let suiteName = "WakeScheduleTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let firstLaunch = WakeScheduleSettings(
+            storage: UserDefaultsWakeScheduleStore(defaults: defaults, key: "schedule")
+        )
+        firstLaunch.setEnabled(true)
+        firstLaunch.setTime(hour: 8, minute: 45)
+        firstLaunch.setWeekday(.monday, isSelected: false)
+        firstLaunch.setWeekday(.saturday, isSelected: true)
+
+        let relaunched = WakeScheduleSettings(
+            storage: UserDefaultsWakeScheduleStore(defaults: defaults, key: "schedule")
+        )
+        XCTAssertTrue(relaunched.schedule.isEnabled)
+        XCTAssertEqual(relaunched.schedule.hour, 8)
+        XCTAssertEqual(relaunched.schedule.minute, 45)
+        XCTAssertFalse(relaunched.schedule.weekdays.contains(.monday))
+        XCTAssertTrue(relaunched.schedule.weekdays.contains(.saturday))
+    }
+
+    func test停用或不符合選定星期與時間時不會喚醒() {
+        let storage = FakeWakeScheduleStore()
+        let settings = WakeScheduleSettings(storage: storage)
+        var now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: .gmt)
+        var invocationCount = 0
+        let coordinator = WakeScheduleCoordinator(
+            settings: settings,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { invocationCount += 1 }
+        )
+
+        coordinator.evaluateDueSchedule()
+        XCTAssertEqual(invocationCount, 0, "未明確啟用不得觸發喚醒互動")
+
+        settings.setEnabled(true)
+        settings.setWeekday(.monday, isSelected: false)
+        coordinator.evaluateDueSchedule()
+        XCTAssertEqual(invocationCount, 0, "未選定星期不得觸發")
+
+        settings.setWeekday(.monday, isSelected: true)
+        now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 29, timeZone: .gmt)
+        coordinator.evaluateDueSchedule()
+        XCTAssertEqual(invocationCount, 0, "未到選定時間不得觸發")
+    }
+
+    func test到期的選定本地時間只會觸發一次真實互動路徑() {
+        let storage = FakeWakeScheduleStore()
+        let settings = WakeScheduleSettings(storage: storage)
+        settings.setEnabled(true)
+        let now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: .gmt)
+        var invocationCount = 0
+        let coordinator = WakeScheduleCoordinator(
+            settings: settings,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: .gmt) },
+            runInteraction: { invocationCount += 1 }
+        )
+
+        coordinator.evaluateDueSchedule()
+        coordinator.evaluateDueSchedule()
+
+        XCTAssertEqual(invocationCount, 1)
+        XCTAssertEqual(settings.schedule.claimedLocalDates, ["2026-06-01"])
+    }
+
+    func test時區變更後下次執行依Mac目前時區重新計算() {
+        let settings = WakeScheduleSettings(storage: FakeWakeScheduleStore())
+        settings.setEnabled(true)
+        let now = makeDate(year: 2026, month: 1, day: 5, hour: 22, minute: 0, timeZone: .gmt)
+        var timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let coordinator = WakeScheduleCoordinator(
+            settings: settings,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: timeZone) },
+            runInteraction: {}
+        )
+
+        let taipeiNext = try! XCTUnwrap(coordinator.nextRun())
+        timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let losAngelesNext = try! XCTUnwrap(coordinator.nextRun())
+
+        let taipeiComponents = Self.calendar(timeZone: TimeZone(identifier: "Asia/Taipei")!)
+            .dateComponents([.year, .month, .day, .hour, .minute], from: taipeiNext)
+        let losAngelesComponents = Self.calendar(timeZone: TimeZone(identifier: "America/Los_Angeles")!)
+            .dateComponents([.year, .month, .day, .hour, .minute], from: losAngelesNext)
+        XCTAssertEqual(taipeiComponents.year, 2026)
+        XCTAssertEqual(taipeiComponents.month, 1)
+        XCTAssertEqual(taipeiComponents.day, 6)
+        XCTAssertEqual(taipeiComponents.hour, 6)
+        XCTAssertEqual(taipeiComponents.minute, 30)
+        XCTAssertEqual(losAngelesComponents.year, 2026)
+        XCTAssertEqual(losAngelesComponents.month, 1)
+        XCTAssertEqual(losAngelesComponents.day, 6)
+        XCTAssertEqual(losAngelesComponents.hour, 6)
+        XCTAssertEqual(losAngelesComponents.minute, 30)
+    }
+
+    func test本地日期已觸發後即使時鐘或時區回撥仍不會再次觸發() {
+        let settings = WakeScheduleSettings(storage: FakeWakeScheduleStore())
+        settings.setEnabled(true)
+        var timeZone = TimeZone(identifier: "Asia/Taipei")!
+        var now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: timeZone)
+        var invocationCount = 0
+        let coordinator = WakeScheduleCoordinator(
+            settings: settings,
+            clock: { now },
+            calendarProvider: { Self.calendar(timeZone: timeZone) },
+            runInteraction: { invocationCount += 1 }
+        )
+
+        coordinator.evaluateDueSchedule()
+        now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: timeZone)
+        coordinator.evaluateDueSchedule()
+
+        timeZone = TimeZone(identifier: "Pacific/Honolulu")!
+        now = makeDate(year: 2026, month: 6, day: 1, hour: 6, minute: 30, timeZone: timeZone)
+        coordinator.evaluateDueSchedule()
+
+        XCTAssertEqual(invocationCount, 1)
+        XCTAssertEqual(settings.schedule.claimedLocalDates, ["2026-06-01"])
+    }
+
+    private static func calendar(timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
+@MainActor
+private final class FakeWakeScheduleStore: WakeScheduleStoring {
+    private var schedule: WakeSchedule?
+
+    func loadWakeSchedule() -> WakeSchedule? {
+        schedule
+    }
+
+    func saveWakeSchedule(_ schedule: WakeSchedule) {
+        self.schedule = schedule
+    }
+}
+
+private func makeDate(
+    year: Int,
+    month: Int,
+    day: Int,
+    hour: Int,
+    minute: Int,
+    timeZone: TimeZone
+) -> Date {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    return calendar.date(from: DateComponents(
+        timeZone: timeZone,
+        year: year,
+        month: month,
+        day: day,
+        hour: hour,
+        minute: minute
+    ))!
+}
+
 final class HelloAgentControllerTests: XCTestCase {
     @MainActor
     func test立即執行會使用目前喚醒訊息並顯示結果() async {

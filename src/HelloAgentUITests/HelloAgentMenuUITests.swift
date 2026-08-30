@@ -22,7 +22,16 @@ final class HelloAgentMenuUITests: XCTestCase {
         XCTAssertTrue(wakeMessageEditor.waitForExistence(timeout: 3), "設定視窗應提供喚醒訊息欄位")
         app.typeKey("w", modifierFlags: .command)
 
+        let scheduleToggle = app.checkBoxes["啟用喚醒排程"]
+        XCTAssertTrue(scheduleToggle.waitForExistence(timeout: 3), "設定視窗應提供喚醒排程啟用開關")
+
+        for weekday in ["週一", "週二", "週三", "週四", "週五"] {
+            XCTAssertTrue(app.checkBoxes[weekday].exists, "預設應選定\(weekday)")
+        }
+
         statusItem.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(app.menuItems["喚醒排程：已停用"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.menuItems.matching(identifier: "下次執行：—").firstMatch.exists)
         let immediateRunAction = app.menuItems["立即執行（真實互動，可能消耗額度）"]
         XCTAssertTrue(immediateRunAction.waitForExistence(timeout: 2), "Menu Bar 應清楚提供真實立即執行動作")
         immediateRunAction.click()

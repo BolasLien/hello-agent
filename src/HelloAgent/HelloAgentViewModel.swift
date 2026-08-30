@@ -6,11 +6,24 @@ final class HelloAgentViewModel: ObservableObject {
     @Published private(set) var immediateRunState: ImmediateRunState = .idle
     @Published var wakeMessageDraft: String
     @Published private(set) var settingsValidationMessage: String?
+    @Published private(set) var scheduleIsEnabled: Bool
+    @Published private(set) var scheduleTime: Date
+    @Published private(set) var scheduledWeekdays: Set<ScheduledWeekday>
+    @Published private(set) var nextRunDescription: String
 
     private let controller: HelloAgentController
+    private let scheduleSettings: WakeScheduleSettings
+    private let scheduleCoordinator: WakeScheduleCoordinator
+    private let calendarProvider: WakeScheduleCoordinator.CalendarProvider
+    private var schedulerTimer: Timer?
 
     convenience init() {
         let settings = WakeMessageSettings()
+        let isUITesting = ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing")
+            || ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing-hanging")
+        let scheduleSettings = WakeScheduleSettings(
+            storage: isUITesting ? InMemoryWakeScheduleStore() : UserDefaultsWakeScheduleStore()
+        )
 
         let interactionRunner: HelloAgentController.InteractionRunner
         if ProcessInfo.processInfo.arguments.contains("--hello-agent-ui-testing-hanging") {
@@ -37,22 +50,48 @@ final class HelloAgentViewModel: ObservableObject {
 
         self.init(
             settings: settings,
+            scheduleSettings: scheduleSettings,
             runInteraction: interactionRunner
         )
     }
 
     init(
         settings: WakeMessageSettings,
+        scheduleSettings: WakeScheduleSettings? = nil,
+        clock: @escaping WakeScheduleCoordinator.Clock = Date.init,
+        calendarProvider: @escaping WakeScheduleCoordinator.CalendarProvider = { .autoupdatingCurrent },
         runInteraction: @escaping HelloAgentController.InteractionRunner
     ) {
+        let scheduleSettings = scheduleSettings ?? WakeScheduleSettings()
+        let schedule = scheduleSettings.schedule
         wakeMessageDraft = settings.wakeMessage.value
+        scheduleIsEnabled = schedule.isEnabled
+        scheduleTime = Self.date(hour: schedule.hour, minute: schedule.minute, calendar: calendarProvider())
+        scheduledWeekdays = schedule.weekdays
+        nextRunDescription = "—"
         controller = HelloAgentController(
             settings: settings,
             runInteraction: runInteraction
         )
+        self.scheduleSettings = scheduleSettings
+        self.calendarProvider = calendarProvider
+        scheduleCoordinator = WakeScheduleCoordinator(
+            settings: scheduleSettings,
+            clock: clock,
+            calendarProvider: calendarProvider,
+            runInteraction: { [controller] in
+                controller.runScheduledInteraction()
+            }
+        )
         controller.onStateChange = { [weak self] state in
             self?.immediateRunState = state
         }
+        refreshSchedulePresentation()
+        startSchedulerTimer()
+    }
+
+    deinit {
+        schedulerTimer?.invalidate()
     }
 
     func saveWakeMessage() {
@@ -73,6 +112,64 @@ final class HelloAgentViewModel: ObservableObject {
         controller.cancelInteraction()
     }
 
+    func setScheduleEnabled(_ isEnabled: Bool) {
+        scheduleSettings.setEnabled(isEnabled)
+        scheduleIsEnabled = isEnabled
+        refreshSchedulePresentation()
+    }
+
+    func setScheduleTime(_ date: Date) {
+        let components = calendarProvider().dateComponents([.hour, .minute], from: date)
+        guard let hour = components.hour, let minute = components.minute else {
+            return
+        }
+        scheduleSettings.setTime(hour: hour, minute: minute)
+        scheduleTime = Self.date(hour: hour, minute: minute, calendar: calendarProvider())
+        refreshSchedulePresentation()
+    }
+
+    func isWeekdaySelected(_ weekday: ScheduledWeekday) -> Bool {
+        scheduledWeekdays.contains(weekday)
+    }
+
+    func setWeekday(_ weekday: ScheduledWeekday, isSelected: Bool) {
+        scheduleSettings.setWeekday(weekday, isSelected: isSelected)
+        scheduledWeekdays = scheduleSettings.schedule.weekdays
+        refreshSchedulePresentation()
+    }
+
+    func evaluateScheduledWake() {
+        scheduleCoordinator.evaluateDueSchedule()
+        refreshSchedulePresentation()
+    }
+
+    private func startSchedulerTimer() {
+        schedulerTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.evaluateScheduledWake()
+            }
+        }
+    }
+
+    private func refreshSchedulePresentation() {
+        scheduleIsEnabled = scheduleSettings.schedule.isEnabled
+        nextRunDescription = scheduleCoordinator.nextRun().map {
+            Self.nextRunDescription(for: $0, calendar: calendarProvider())
+        } ?? "—"
+    }
+
+    private static func date(hour: Int, minute: Int, calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    }
+
+    private static func nextRunDescription(for date: Date, calendar: Calendar) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_Hant_TW")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "M月d日（EEE）HH:mm"
+        return formatter.string(from: date)
+    }
+
     private static func makeIsolatedWorkspace() -> URL {
         let fileManager = FileManager.default
         let applicationSupportURL = fileManager.urls(
@@ -87,5 +184,18 @@ final class HelloAgentViewModel: ObservableObject {
             withIntermediateDirectories: true
         )
         return workspaceURL
+    }
+}
+
+@MainActor
+private final class InMemoryWakeScheduleStore: WakeScheduleStoring {
+    private var schedule: WakeSchedule?
+
+    func loadWakeSchedule() -> WakeSchedule? {
+        schedule
+    }
+
+    func saveWakeSchedule(_ schedule: WakeSchedule) {
+        self.schedule = schedule
     }
 }

@@ -75,6 +75,14 @@ final class HelloAgentController {
     }
 
     func runNow() {
+        startInteraction()
+    }
+
+    func runScheduledInteraction() {
+        startInteraction()
+    }
+
+    private func startInteraction() {
         guard interactionTask == nil else {
             return
         }
